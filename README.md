@@ -38,7 +38,7 @@ $ npm install @wmfs/quasar-map-mapbox --save
       shape='dot'|'pin'      // optional, default 'dot'
       :selected=true|false   // optional, draws a bigger pin on top of the other markers
       selected-color=...     // optional, colour of the selected pin and its label, default color
-      selected-label=...     // optional, short text next to the selected pin
+      selected-label=...     // optional, text next to the selected pin; an address is cut to its first part
       :selected-label-max-length=22 // optional, longer labels are trimmed with "…"
       outline-color=...      // optional hex, pin outline and centre, and selected label halo, default #ffffff
       popup-action-color=... // optional hex, popup button background, default #00703c

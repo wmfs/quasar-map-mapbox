@@ -357,10 +357,20 @@ function hex (value, fallback) {
   return typeof value === 'string' && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(value.trim()) ? value.trim() : fallback
 }
 
+// Short label for the selected pin: the first part of an address ("12 High Street, Town, B1 1AA" -> "12 High Street"),
+// trimmed with "…" if still too long
 function trimLabel (label, maxLength) {
   const max = Number.isInteger(maxLength) && maxLength > 1 ? maxLength : DEFAULT_LABEL_MAX_LENGTH
-  const text = (Array.isArray(label) ? label[0] : label || '').toString().trim()
+  const text = shortAddress((Array.isArray(label) ? label[0] : label || '').toString().trim())
   return text.length > max ? text.slice(0, max - 1).trimEnd() + '…' : text
+}
+
+// A short first part such as "8" or "Flat 2" is kept with the next one
+function shortAddress (text) {
+  const parts = text.split(',').map(p => p.trim()).filter(p => p)
+  if (parts.length < 2) return text
+  const take = parts.length > 2 && (parts[0].length <= 4 || /^(flat|unit|apartment|room)\b/i.test(parts[0])) ? 2 : 1
+  return parts.slice(0, take).join(', ')
 }
 
 // Teardrop pin in the given colour with a white outline and centre, pointing at the location.
