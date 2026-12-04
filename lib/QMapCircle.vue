@@ -6,6 +6,15 @@ import findPosition from './find-position'
 import { defineComponent, createApp } from 'vue'
 
 const locationColour = '#443DF6'
+// Defaults for the colours below; each can be set with a prop
+const DEFAULT_OUTLINE_COLOUR = '#ffffff'
+const DEFAULT_POPUP_ACTION_COLOUR = '#00703c'
+const DEFAULT_POPUP_ACTION_TEXT_COLOUR = '#ffffff'
+const DEFAULT_POPUP_SECONDARY_TEXT_COLOUR = '#505a5f'
+const DEFAULT_LABEL_MAX_LENGTH = 22
+// Pin sizes in CSS pixels: a normal pin and a bigger one for the selected marker
+const PIN_SIZE = { width: 20, height: 26 }
+const SELECTED_PIN_SIZE = { width: 30, height: 40 }
 // const prevLocationColour = '#6666D8'
 
 export default {
@@ -22,7 +31,26 @@ export default {
     'id',
     'showMarker',
     'label',
-    'locked'
+    'locked',
+    // 'dot' (default) or 'pin': a small teardrop pin pointing at the location
+    'shape',
+    // Draw this marker as the selected one: a bigger pin, drawn on top of the other markers
+    'selected',
+    // Colour of the selected pin and its label. Defaults to color
+    'selectedColor',
+    // Short text shown next to the selected pin, e.g. "12 High Street" (trimmed if long)
+    'selectedLabel',
+    // Longest selectedLabel shown before it is trimmed with "…". Default 22
+    'selectedLabelMaxLength',
+    // Optional button in the popup, e.g. "Choose this address". Clicking it emits popupAction
+    'popupActionLabel',
+    // Colours (hex): pin outline and centre, and the halo around the selected label
+    'outlineColor',
+    // Popup button background and text
+    'popupActionColor',
+    'popupActionTextColor',
+    // Popup lines after the first
+    'popupSecondaryTextColor'
   ],
   inject: ['getMapInstance'],
   data () {
@@ -32,7 +60,8 @@ export default {
       position: findPosition(this),
       show: this.showMarker,
       showingPopup: false,
-      marker: null
+      marker: null,
+      drawCount: 0
     }
   },
   watch: {
@@ -50,24 +79,44 @@ export default {
     },
     showMarker () {
       const { map } = this.getMapInstance()
-      map.setLayoutProperty(this.markerId, 'visibility', this.showMarker ? 'visible' : 'none')
+      if (map && map.getLayer(this.markerId)) {
+        map.setLayoutProperty(this.markerId, 'visibility', this.showMarker ? 'visible' : 'none')
+      }
+    },
+    selected () {
+      this.drawMarker()
+    },
+    selectedLabel () {
+      if (this.selected) this.drawMarker()
+    },
+    color () {
+      this.markerColour = this.color || locationColour
+      this.drawMarker()
+    },
+    selectedColor () {
+      if (this.selected) this.drawMarker()
+    },
+    outlineColor () {
+      this.drawMarker()
+    },
+    shape () {
+      this.drawMarker()
     }
   },
   methods: {
     onLoad (mapboxgl, map) {
-      setMarker(
-          map,
-          this.markerId,
-          this.position,
-          this.markerColour,
-          this.showMarker
-      )
+      this.drawMarker()
 
-      const popup = new mapboxgl.Popup({ closeButton: true, closeOnMove: true })
+      // focusAfterOpen: false - Mapbox's close button is aria-hidden, so focusing it
+      // makes browsers warn "Blocked aria-hidden on an element because its descendant retained focus"
+      const popup = new mapboxgl.Popup({ closeButton: true, closeOnMove: true, focusAfterOpen: false })
+      // Listening for @click makes the marker clickable (e.g. to choose a result)
+      const clickable = !!(this.$.vnode.props && this.$.vnode.props.onClick)
       const canvas = map.getCanvasContainer()
 
       popup.on('close', () => {
         this.showingPopup = false
+        this.$emit('popupClose', { id: this.markerId })
       })
 
       const addPopup = (e) => {
@@ -76,21 +125,51 @@ export default {
         }
 
         const popupId = `${this.markerId}-popup`
-        const label = Array.isArray(this.label) ? this.label : [this.label]
+        // Empty lines (e.g. a missing address) are left out
+        const label = (Array.isArray(this.label) ? this.label : [this.label])
+          .filter(l => l !== null && l !== undefined && String(l).trim() !== '' && String(l).trim() !== 'null')
 
         popup
             .setLngLat(this.position)
             .setHTML(`<div id="${popupId}" class="q-map-popup"></div>`)
             .addTo(map)
 
-        let template = '<div>'
-        template += label.map(l => `<div>${l}</div>`).join('')
-        template += '</div>'
+        // Mapbox marks its close button aria-hidden but it can still take focus when clicked,
+        // which makes browsers warn "Blocked aria-hidden on an element because its descendant retained focus".
+        // It already has aria-label="Close popup", so let assistive technology see it.
+        const closeButton = popup.getElement() && popup.getElement().querySelector('.mapboxgl-popup-close-button')
+        if (closeButton) closeButton.removeAttribute('aria-hidden')
 
-        const popupComponent = defineComponent({
-          template,
-          props: ['data', 'm']
-        })
+        let popupComponent
+        const secondaryStyle = `color: ${hex(this.popupSecondaryTextColor, DEFAULT_POPUP_SECONDARY_TEXT_COLOUR)}; font-size: 13px;`
+        const buttonStyle = 'margin-top: 8px; width: 100%; min-height: 36px; border: 0; border-radius: 4px; ' +
+          `background: ${hex(this.popupActionColor, DEFAULT_POPUP_ACTION_COLOUR)}; color: ${hex(this.popupActionTextColor, DEFAULT_POPUP_ACTION_TEXT_COLOUR)}; font: inherit; font-weight: 600; ` +
+          'cursor: pointer; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);'
+
+        if (this.popupActionLabel) {
+          // Label lines are shown as text here, not compiled as a template
+          const onAction = () => {
+            popup.remove()
+            this.$emit('popupAction', { id: this.markerId, longitude: this.position[0], latitude: this.position[1] })
+          }
+          popupComponent = defineComponent({
+            template: `<div style="min-width: 160px;">
+              <div v-for="(l, i) in lines" :key="i" :style="i === 0 ? 'font-weight: 700;' : secondaryStyle">{{ l }}</div>
+              <button type="button" @click="onAction" :style="buttonStyle">{{ actionLabel }}</button>
+            </div>`,
+            setup: () => ({ lines: label, actionLabel: this.popupActionLabel, onAction, secondaryStyle, buttonStyle })
+          })
+        } else {
+          // Same look as the popup with a button: first line bold, the rest muted
+          let template = '<div style="min-width: 160px;">'
+          template += label.map((l, i) => `<div style="${i === 0 ? 'font-weight: 700;' : secondaryStyle}">${l}</div>`).join('')
+          template += '</div>'
+
+          popupComponent = defineComponent({
+            template,
+            props: ['data', 'm']
+          })
+        }
 
         createApp(popupComponent).mount(document.getElementById(popupId))
 
@@ -111,11 +190,14 @@ export default {
         })
       } else {
         map.on('mouseenter', this.markerId, () => {
-          if (this.label) canvas.style.cursor = 'pointer'
+          if (this.label || clickable) canvas.style.cursor = 'pointer'
         })
       }
 
       map.on('click', this.markerId, (e) => {
+        if (clickable) {
+          this.$emit('click', { id: this.markerId, longitude: this.position[0], latitude: this.position[1] })
+        }
         if (this.label) {
           addPopup(e)
         }
@@ -148,23 +230,101 @@ export default {
       const gridref = new OsGridRef(this.x, this.y)
       const pWgs84 = gridref.toLatLon()
       this.position = [pWgs84._lon, pWgs84._lat]
-      setMarker(
-          this.map,
-          this.markerId,
-          this.position,
-          this.markerColour,
-          this.showMarker
-      )
+      this.moveMarker()
     },
     updateLatLon () {
       this.position = [this.longitude, this.latitude]
-      setMarker(
-          this.map,
-          this.markerId,
-          this.position,
-          this.markerColour,
-          this.showMarker
-      )
+      this.moveMarker()
+    },
+    moveMarker () {
+      const { map } = this.getMapInstance()
+      const source = map && map.getSource(this.markerId)
+      if (source) source.setData(makeSource(this.position).data)
+    },
+    // (Re)draws the marker as a dot or pin, or a bigger labelled pin when selected.
+    // Pin images load asynchronously, so a later draw (e.g. deselected meanwhile) wins over an earlier one still waiting.
+    drawMarker () {
+      const { map } = this.getMapInstance()
+      if (!map) return
+      const id = this.markerId
+      const draw = ++this.drawCount
+      const visibility = this.showMarker ? 'visible' : 'none'
+      const outline = hex(this.outlineColor, DEFAULT_OUTLINE_COLOUR)
+      const selectedIds = map._qMapSelectedMarkers || (map._qMapSelectedMarkers = new Set())
+
+      if (this.selected) selectedIds.add(id)
+      else selectedIds.delete(id)
+
+      if (map.getLayer(id)) map.removeLayer(id)
+      if (!map.getSource(id)) map.addSource(id, makeSource(this.position))
+
+      const addLayer = layer => {
+        if (draw !== this.drawCount || !map.getSource(id)) return
+        if (map.getLayer(id)) map.removeLayer(id)
+        map.addLayer(layer)
+        // Keep selected markers on top of the rest
+        selectedIds.forEach(selectedId => {
+          if (selectedId !== id && map.getLayer(selectedId)) map.moveLayer(selectedId)
+        })
+      }
+
+      if (this.selected) {
+        const colour = this.selectedColor || this.markerColour
+        const label = trimLabel(this.selectedLabel, this.selectedLabelMaxLength)
+        addPinImage(map, colour, outline, SELECTED_PIN_SIZE).then(image => addLayer({
+          id,
+          type: 'symbol',
+          source: id,
+          layout: {
+            visibility,
+            'icon-image': image,
+            'icon-anchor': 'bottom',
+            'icon-allow-overlap': true,
+            'icon-ignore-placement': true,
+            'text-field': label,
+            'text-font': ['Open Sans Semibold', 'Arial Unicode MS Bold'],
+            'text-size': 14,
+            'text-anchor': 'left',
+            'text-offset': [1.1, -1.9],
+            'text-allow-overlap': true,
+            'text-ignore-placement': true
+          },
+          paint: {
+            'text-color': colour,
+            // White halo keeps the text readable on street and satellite tiles
+            'text-halo-color': outline,
+            'text-halo-width': 2
+          }
+        }))
+      } else if (this.shape === 'pin') {
+        addPinImage(map, this.markerColour, outline, PIN_SIZE).then(image => addLayer({
+          id,
+          type: 'symbol',
+          source: id,
+          layout: {
+            visibility,
+            'icon-image': image,
+            'icon-anchor': 'bottom',
+            'icon-allow-overlap': true,
+            'icon-ignore-placement': true
+          }
+        }))
+      } else {
+        addLayer({
+          id,
+          type: 'circle',
+          source: id,
+          filter: ['==', '$type', 'Point'],
+          layout: { visibility },
+          paint: {
+            'circle-radius': 6,
+            'circle-color': this.markerColour,
+            'circle-stroke-width': 5,
+            'circle-stroke-color': this.markerColour,
+            'circle-stroke-opacity': 0.5
+          }
+        })
+      }
     }
   },
   mounted () {
@@ -174,32 +334,6 @@ export default {
   render () {
     return null
   }
-}
-
-function setMarker (map, id, centre, colour, showMarker) {
-  if (!map) {
-    return
-  }
-
-  if (map.getLayer(id)) {
-    map.removeLayer(id)
-    map.removeSource(id)
-  }
-
-  map.addSource(id, makeSource(centre))
-
-  const markerLayer = {
-    id,
-    type: 'circle',
-    source: id,
-    paint: paintCircle(colour),
-    filter: ['==', '$type', 'Point'],
-    layout: {
-      visibility: showMarker ? 'visible' : 'none'
-    }
-  }
-
-  map.addLayer(markerLayer)
 }
 
 function makeSource (centre) {
@@ -218,13 +352,35 @@ function makeSource (centre) {
   }
 }
 
-function paintCircle (colour) {
-  return {
-    'circle-radius': 6,
-    'circle-color': colour,
-    'circle-stroke-width': 5,
-    'circle-stroke-color': colour,
-    'circle-stroke-opacity': 0.5
-  }
+// Hex colours only, as they go into styles and the pin image
+function hex (value, fallback) {
+  return typeof value === 'string' && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(value.trim()) ? value.trim() : fallback
+}
+
+function trimLabel (label, maxLength) {
+  const max = Number.isInteger(maxLength) && maxLength > 1 ? maxLength : DEFAULT_LABEL_MAX_LENGTH
+  const text = (Array.isArray(label) ? label[0] : label || '').toString().trim()
+  return text.length > max ? text.slice(0, max - 1).trimEnd() + '…' : text
+}
+
+// Teardrop pin in the given colour with a white outline and centre, pointing at the location.
+// Drawn at 2x so it stays sharp on high-density screens.
+function addPinImage (map, colour, outline, size) {
+  const name = `q-map-pin-${colour}-${outline}-${size.width}x${size.height}`
+  if (map.hasImage(name)) return Promise.resolve(name)
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width * 2}" height="${size.height * 2}" viewBox="0 0 30 40">
+    <path d="M15 1.5C7.5 1.5 1.5 7.4 1.5 14.8c0 9.9 13.5 23.7 13.5 23.7s13.5-13.8 13.5-23.7C28.5 7.4 22.5 1.5 15 1.5z"
+      fill="${colour}" stroke="${outline}" stroke-width="2.5"/>
+    <circle cx="15" cy="15" r="5.5" fill="${outline}"/>
+  </svg>`
+  return new Promise((resolve, reject) => {
+    const img = new Image(size.width * 2, size.height * 2)
+    img.onload = () => {
+      if (!map.hasImage(name)) map.addImage(name, img, { pixelRatio: 2 })
+      resolve(name)
+    }
+    img.onerror = reject
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+  })
 }
 </script>
