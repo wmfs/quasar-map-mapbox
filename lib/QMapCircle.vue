@@ -109,7 +109,9 @@ export default {
         }
 
         const popupId = `${this.markerId}-popup`
-        const label = Array.isArray(this.label) ? this.label : [this.label]
+        // Empty lines (e.g. a missing address) are left out
+        const label = (Array.isArray(this.label) ? this.label : [this.label])
+          .filter(l => l !== null && l !== undefined && String(l).trim() !== '' && String(l).trim() !== 'null')
 
         popup
             .setLngLat(this.position)
@@ -135,11 +137,12 @@ export default {
               <div v-for="(l, i) in lines" :key="i" :style="i === 0 ? 'font-weight: 700;' : 'color: #505a5f; font-size: 13px;'">{{ l }}</div>
               <button type="button" @click="onAction" style="margin-top: 8px; width: 100%; min-height: 36px; border: 0; border-radius: 4px; background: #00703c; color: #fff; font: inherit; font-weight: 600; cursor: pointer; box-shadow: 0 2px 0 #005a30;">{{ actionLabel }}</button>
             </div>`,
-            setup: () => ({ lines: label.filter(l => l), actionLabel: this.popupActionLabel, onAction })
+            setup: () => ({ lines: label, actionLabel: this.popupActionLabel, onAction })
           })
         } else {
-          let template = '<div>'
-          template += label.map(l => `<div>${l}</div>`).join('')
+          // Same look as the popup with a button: first line bold, the rest muted
+          let template = '<div style="min-width: 160px;">'
+          template += label.map((l, i) => `<div style="${i === 0 ? 'font-weight: 700;' : 'color: #505a5f; font-size: 13px;'}">${l}</div>`).join('')
           template += '</div>'
 
           popupComponent = defineComponent({
