@@ -5,11 +5,11 @@ import { v4 as uuidv4 } from 'uuid'
 import findPosition from './find-position'
 import { defineComponent, createApp } from 'vue'
 
-// GOV.UK blue. Every marker is a solid dot with a white ring, so it shows up on both street and satellite tiles.
-// The selected marker becomes a red pin with a short label: a different shape, size and text, not just colour (WCAG 1.4.1).
-const locationColour = '#1d70b8'
-const selectedColour = '#d4351c' // GOV.UK red
-const LABEL_MAX_LENGTH = 22
+const locationColour = '#443DF6'
+const DEFAULT_LABEL_MAX_LENGTH = 22
+// Pin sizes in CSS pixels: a normal pin and a bigger one for the selected marker
+const PIN_SIZE = { width: 20, height: 26 }
+const SELECTED_PIN_SIZE = { width: 30, height: 40 }
 // const prevLocationColour = '#6666D8'
 
 export default {
@@ -27,10 +27,16 @@ export default {
     'showMarker',
     'label',
     'locked',
-    // Draw this marker as the selected one: a red pin on top of the other markers
+    // 'dot' (default) or 'pin': a small teardrop pin pointing at the location
+    'shape',
+    // Draw this marker as the selected one: a bigger pin, drawn on top of the other markers
     'selected',
-    // Short text shown next to the selected pin, e.g. "73 Churchill Road" (trimmed if long)
+    // Colour of the selected pin and its label. Defaults to color
+    'selectedColor',
+    // Short text shown next to the selected pin, e.g. "12 High Street" (trimmed if long)
     'selectedLabel',
+    // Longest selectedLabel shown before it is trimmed with "…". Default 22
+    'selectedLabelMaxLength',
     // Optional button in the popup, e.g. "Choose this address". Clicking it emits popupAction
     'popupActionLabel'
   ],
@@ -70,6 +76,16 @@ export default {
     },
     selectedLabel () {
       if (this.selected) this.drawMarker()
+    },
+    color () {
+      this.markerColour = this.color || locationColour
+      this.drawMarker()
+    },
+    selectedColor () {
+      if (this.selected) this.drawMarker()
+    },
+    shape () {
+      this.drawMarker()
     }
   },
   methods: {
@@ -202,14 +218,18 @@ export default {
       const source = map && map.getSource(this.markerId)
       if (source) source.setData(makeSource(this.position).data)
     },
-    // (Re)draws the marker: a dot, or a pin when selected. The pin image loads asynchronously,
-    // so a later draw (e.g. deselected meanwhile) wins over an earlier one still waiting.
+    // (Re)draws the marker as a dot or pin, or a bigger labelled pin when selected.
+    // Pin images load asynchronously, so a later draw (e.g. deselected meanwhile) wins over an earlier one still waiting.
     drawMarker () {
       const { map } = this.getMapInstance()
       if (!map) return
       const id = this.markerId
       const draw = ++this.drawCount
       const visibility = this.showMarker ? 'visible' : 'none'
+      const selectedIds = map._qMapSelectedMarkers || (map._qMapSelectedMarkers = new Set())
+
+      if (this.selected) selectedIds.add(id)
+      else selectedIds.delete(id)
 
       if (map.getLayer(id)) map.removeLayer(id)
       if (!map.getSource(id)) map.addSource(id, makeSource(this.position))
@@ -218,12 +238,16 @@ export default {
         if (draw !== this.drawCount || !map.getSource(id)) return
         if (map.getLayer(id)) map.removeLayer(id)
         map.addLayer(layer)
+        // Keep selected markers on top of the rest
+        selectedIds.forEach(selectedId => {
+          if (selectedId !== id && map.getLayer(selectedId)) map.moveLayer(selectedId)
+        })
       }
 
       if (this.selected) {
-        // Added once the image is ready, so it lands on top of the other markers
-        const label = trimLabel(this.selectedLabel)
-        addPinImage(map, selectedColour).then(image => addLayer({
+        const colour = this.selectedColor || this.markerColour
+        const label = trimLabel(this.selectedLabel, this.selectedLabelMaxLength)
+        addPinImage(map, colour, SELECTED_PIN_SIZE).then(image => addLayer({
           id,
           type: 'symbol',
           source: id,
@@ -242,10 +266,23 @@ export default {
             'text-ignore-placement': true
           },
           paint: {
-            'text-color': selectedColour,
+            'text-color': colour,
             // White halo keeps the text readable on street and satellite tiles
             'text-halo-color': '#ffffff',
             'text-halo-width': 2
+          }
+        }))
+      } else if (this.shape === 'pin') {
+        addPinImage(map, this.markerColour, PIN_SIZE).then(image => addLayer({
+          id,
+          type: 'symbol',
+          source: id,
+          layout: {
+            visibility,
+            'icon-image': image,
+            'icon-anchor': 'bottom',
+            'icon-allow-overlap': true,
+            'icon-ignore-placement': true
           }
         }))
       } else {
@@ -256,10 +293,11 @@ export default {
           filter: ['==', '$type', 'Point'],
           layout: { visibility },
           paint: {
-            'circle-radius': 8,
+            'circle-radius': 6,
             'circle-color': this.markerColour,
-            'circle-stroke-width': 2,
-            'circle-stroke-color': '#ffffff'
+            'circle-stroke-width': 5,
+            'circle-stroke-color': this.markerColour,
+            'circle-stroke-opacity': 0.5
           }
         })
       }
@@ -290,23 +328,24 @@ function makeSource (centre) {
   }
 }
 
-function trimLabel (label) {
+function trimLabel (label, maxLength) {
+  const max = Number.isInteger(maxLength) && maxLength > 1 ? maxLength : DEFAULT_LABEL_MAX_LENGTH
   const text = (Array.isArray(label) ? label[0] : label || '').toString().trim()
-  return text.length > LABEL_MAX_LENGTH ? text.slice(0, LABEL_MAX_LENGTH - 1).trimEnd() + '…' : text
+  return text.length > max ? text.slice(0, max - 1).trimEnd() + '…' : text
 }
 
 // Teardrop pin in the given colour with a white outline and centre, pointing at the location.
 // Drawn at 2x so it stays sharp on high-density screens.
-function addPinImage (map, colour) {
-  const name = `q-map-pin-${colour}`
+function addPinImage (map, colour, size) {
+  const name = `q-map-pin-${colour}-${size.width}x${size.height}`
   if (map.hasImage(name)) return Promise.resolve(name)
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="60" height="80" viewBox="0 0 30 40">
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width * 2}" height="${size.height * 2}" viewBox="0 0 30 40">
     <path d="M15 1.5C7.5 1.5 1.5 7.4 1.5 14.8c0 9.9 13.5 23.7 13.5 23.7s13.5-13.8 13.5-23.7C28.5 7.4 22.5 1.5 15 1.5z"
       fill="${colour}" stroke="#ffffff" stroke-width="2.5"/>
     <circle cx="15" cy="15" r="5.5" fill="#ffffff"/>
   </svg>`
   return new Promise((resolve, reject) => {
-    const img = new Image(60, 80)
+    const img = new Image(size.width * 2, size.height * 2)
     img.onload = () => {
       if (!map.hasImage(name)) map.addImage(name, img, { pixelRatio: 2 })
       resolve(name)
