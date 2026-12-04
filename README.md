@@ -34,11 +34,16 @@ $ npm install @wmfs/quasar-map-mapbox --save
       @click=... // optional, called with { id, latitude, longitude } when the marker is clicked
       popup-action-label=... // optional, adds a button to the label popup
       @popupAction=...       // optional, called with { id, latitude, longitude } when that button is clicked
+      @popupClose=...        // optional, called with { id } when the popup closes
       shape='dot'|'pin'      // optional, default 'dot'
       :selected=true|false   // optional, draws a bigger pin on top of the other markers
       selected-color=...     // optional, colour of the selected pin and its label, default color
       selected-label=...     // optional, short text next to the selected pin
       :selected-label-max-length=22 // optional, longer labels are trimmed with "…"
+      outline-color=...      // optional hex, pin outline and centre, and selected label halo, default #ffffff
+      popup-action-color=... // optional hex, popup button background, default #00703c
+      popup-action-text-color=...       // optional hex, popup button text, default #ffffff
+      popup-secondary-text-color=...    // optional hex, popup lines after the first, default #505a5f
   </q-map>
 </template>
 <script>

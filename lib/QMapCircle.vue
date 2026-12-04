@@ -6,6 +6,11 @@ import findPosition from './find-position'
 import { defineComponent, createApp } from 'vue'
 
 const locationColour = '#443DF6'
+// Defaults for the colours below; each can be set with a prop
+const DEFAULT_OUTLINE_COLOUR = '#ffffff'
+const DEFAULT_POPUP_ACTION_COLOUR = '#00703c'
+const DEFAULT_POPUP_ACTION_TEXT_COLOUR = '#ffffff'
+const DEFAULT_POPUP_SECONDARY_TEXT_COLOUR = '#505a5f'
 const DEFAULT_LABEL_MAX_LENGTH = 22
 // Pin sizes in CSS pixels: a normal pin and a bigger one for the selected marker
 const PIN_SIZE = { width: 20, height: 26 }
@@ -38,7 +43,14 @@ export default {
     // Longest selectedLabel shown before it is trimmed with "…". Default 22
     'selectedLabelMaxLength',
     // Optional button in the popup, e.g. "Choose this address". Clicking it emits popupAction
-    'popupActionLabel'
+    'popupActionLabel',
+    // Colours (hex): pin outline and centre, and the halo around the selected label
+    'outlineColor',
+    // Popup button background and text
+    'popupActionColor',
+    'popupActionTextColor',
+    // Popup lines after the first
+    'popupSecondaryTextColor'
   ],
   inject: ['getMapInstance'],
   data () {
@@ -84,6 +96,9 @@ export default {
     selectedColor () {
       if (this.selected) this.drawMarker()
     },
+    outlineColor () {
+      this.drawMarker()
+    },
     shape () {
       this.drawMarker()
     }
@@ -101,6 +116,7 @@ export default {
 
       popup.on('close', () => {
         this.showingPopup = false
+        this.$emit('popupClose', { id: this.markerId })
       })
 
       const addPopup = (e) => {
@@ -125,6 +141,10 @@ export default {
         if (closeButton) closeButton.removeAttribute('aria-hidden')
 
         let popupComponent
+        const secondaryStyle = `color: ${hex(this.popupSecondaryTextColor, DEFAULT_POPUP_SECONDARY_TEXT_COLOUR)}; font-size: 13px;`
+        const buttonStyle = 'margin-top: 8px; width: 100%; min-height: 36px; border: 0; border-radius: 4px; ' +
+          `background: ${hex(this.popupActionColor, DEFAULT_POPUP_ACTION_COLOUR)}; color: ${hex(this.popupActionTextColor, DEFAULT_POPUP_ACTION_TEXT_COLOUR)}; font: inherit; font-weight: 600; ` +
+          'cursor: pointer; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);'
 
         if (this.popupActionLabel) {
           // Label lines are shown as text here, not compiled as a template
@@ -134,15 +154,15 @@ export default {
           }
           popupComponent = defineComponent({
             template: `<div style="min-width: 160px;">
-              <div v-for="(l, i) in lines" :key="i" :style="i === 0 ? 'font-weight: 700;' : 'color: #505a5f; font-size: 13px;'">{{ l }}</div>
-              <button type="button" @click="onAction" style="margin-top: 8px; width: 100%; min-height: 36px; border: 0; border-radius: 4px; background: #00703c; color: #fff; font: inherit; font-weight: 600; cursor: pointer; box-shadow: 0 2px 0 #005a30;">{{ actionLabel }}</button>
+              <div v-for="(l, i) in lines" :key="i" :style="i === 0 ? 'font-weight: 700;' : secondaryStyle">{{ l }}</div>
+              <button type="button" @click="onAction" :style="buttonStyle">{{ actionLabel }}</button>
             </div>`,
-            setup: () => ({ lines: label, actionLabel: this.popupActionLabel, onAction })
+            setup: () => ({ lines: label, actionLabel: this.popupActionLabel, onAction, secondaryStyle, buttonStyle })
           })
         } else {
           // Same look as the popup with a button: first line bold, the rest muted
           let template = '<div style="min-width: 160px;">'
-          template += label.map((l, i) => `<div style="${i === 0 ? 'font-weight: 700;' : 'color: #505a5f; font-size: 13px;'}">${l}</div>`).join('')
+          template += label.map((l, i) => `<div style="${i === 0 ? 'font-weight: 700;' : secondaryStyle}">${l}</div>`).join('')
           template += '</div>'
 
           popupComponent = defineComponent({
@@ -229,6 +249,7 @@ export default {
       const id = this.markerId
       const draw = ++this.drawCount
       const visibility = this.showMarker ? 'visible' : 'none'
+      const outline = hex(this.outlineColor, DEFAULT_OUTLINE_COLOUR)
       const selectedIds = map._qMapSelectedMarkers || (map._qMapSelectedMarkers = new Set())
 
       if (this.selected) selectedIds.add(id)
@@ -250,7 +271,7 @@ export default {
       if (this.selected) {
         const colour = this.selectedColor || this.markerColour
         const label = trimLabel(this.selectedLabel, this.selectedLabelMaxLength)
-        addPinImage(map, colour, SELECTED_PIN_SIZE).then(image => addLayer({
+        addPinImage(map, colour, outline, SELECTED_PIN_SIZE).then(image => addLayer({
           id,
           type: 'symbol',
           source: id,
@@ -271,12 +292,12 @@ export default {
           paint: {
             'text-color': colour,
             // White halo keeps the text readable on street and satellite tiles
-            'text-halo-color': '#ffffff',
+            'text-halo-color': outline,
             'text-halo-width': 2
           }
         }))
       } else if (this.shape === 'pin') {
-        addPinImage(map, this.markerColour, PIN_SIZE).then(image => addLayer({
+        addPinImage(map, this.markerColour, outline, PIN_SIZE).then(image => addLayer({
           id,
           type: 'symbol',
           source: id,
@@ -331,6 +352,11 @@ function makeSource (centre) {
   }
 }
 
+// Hex colours only, as they go into styles and the pin image
+function hex (value, fallback) {
+  return typeof value === 'string' && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(value.trim()) ? value.trim() : fallback
+}
+
 function trimLabel (label, maxLength) {
   const max = Number.isInteger(maxLength) && maxLength > 1 ? maxLength : DEFAULT_LABEL_MAX_LENGTH
   const text = (Array.isArray(label) ? label[0] : label || '').toString().trim()
@@ -339,13 +365,13 @@ function trimLabel (label, maxLength) {
 
 // Teardrop pin in the given colour with a white outline and centre, pointing at the location.
 // Drawn at 2x so it stays sharp on high-density screens.
-function addPinImage (map, colour, size) {
-  const name = `q-map-pin-${colour}-${size.width}x${size.height}`
+function addPinImage (map, colour, outline, size) {
+  const name = `q-map-pin-${colour}-${outline}-${size.width}x${size.height}`
   if (map.hasImage(name)) return Promise.resolve(name)
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width * 2}" height="${size.height * 2}" viewBox="0 0 30 40">
     <path d="M15 1.5C7.5 1.5 1.5 7.4 1.5 14.8c0 9.9 13.5 23.7 13.5 23.7s13.5-13.8 13.5-23.7C28.5 7.4 22.5 1.5 15 1.5z"
-      fill="${colour}" stroke="#ffffff" stroke-width="2.5"/>
-    <circle cx="15" cy="15" r="5.5" fill="#ffffff"/>
+      fill="${colour}" stroke="${outline}" stroke-width="2.5"/>
+    <circle cx="15" cy="15" r="5.5" fill="${outline}"/>
   </svg>`
   return new Promise((resolve, reject) => {
     const img = new Image(size.width * 2, size.height * 2)
