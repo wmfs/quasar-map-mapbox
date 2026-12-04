@@ -5,7 +5,11 @@ import { v4 as uuidv4 } from 'uuid'
 import findPosition from './find-position'
 import { defineComponent, createApp } from 'vue'
 
-const locationColour = '#443DF6'
+// GOV.UK blue. Every marker is a solid dot with a white ring, so it shows up on both street and satellite tiles.
+// The selected marker becomes a red pin with a short label: a different shape, size and text, not just colour (WCAG 1.4.1).
+const locationColour = '#1d70b8'
+const selectedColour = '#d4351c' // GOV.UK red
+const LABEL_MAX_LENGTH = 22
 // const prevLocationColour = '#6666D8'
 
 export default {
@@ -23,6 +27,10 @@ export default {
     'showMarker',
     'label',
     'locked',
+    // Draw this marker as the selected one: a red pin on top of the other markers
+    'selected',
+    // Short text shown next to the selected pin, e.g. "73 Churchill Road" (trimmed if long)
+    'selectedLabel',
     // Optional button in the popup, e.g. "Choose this address". Clicking it emits popupAction
     'popupActionLabel'
   ],
@@ -34,7 +42,8 @@ export default {
       position: findPosition(this),
       show: this.showMarker,
       showingPopup: false,
-      marker: null
+      marker: null,
+      drawCount: 0
     }
   },
   watch: {
@@ -52,18 +61,20 @@ export default {
     },
     showMarker () {
       const { map } = this.getMapInstance()
-      map.setLayoutProperty(this.markerId, 'visibility', this.showMarker ? 'visible' : 'none')
+      if (map && map.getLayer(this.markerId)) {
+        map.setLayoutProperty(this.markerId, 'visibility', this.showMarker ? 'visible' : 'none')
+      }
+    },
+    selected () {
+      this.drawMarker()
+    },
+    selectedLabel () {
+      if (this.selected) this.drawMarker()
     }
   },
   methods: {
     onLoad (mapboxgl, map) {
-      setMarker(
-          map,
-          this.markerId,
-          this.position,
-          this.markerColour,
-          this.showMarker
-      )
+      this.drawMarker()
 
       // focusAfterOpen: false - Mapbox's close button is aria-hidden, so focusing it
       // makes browsers warn "Blocked aria-hidden on an element because its descendant retained focus"
@@ -180,23 +191,78 @@ export default {
       const gridref = new OsGridRef(this.x, this.y)
       const pWgs84 = gridref.toLatLon()
       this.position = [pWgs84._lon, pWgs84._lat]
-      setMarker(
-          this.map,
-          this.markerId,
-          this.position,
-          this.markerColour,
-          this.showMarker
-      )
+      this.moveMarker()
     },
     updateLatLon () {
       this.position = [this.longitude, this.latitude]
-      setMarker(
-          this.map,
-          this.markerId,
-          this.position,
-          this.markerColour,
-          this.showMarker
-      )
+      this.moveMarker()
+    },
+    moveMarker () {
+      const { map } = this.getMapInstance()
+      const source = map && map.getSource(this.markerId)
+      if (source) source.setData(makeSource(this.position).data)
+    },
+    // (Re)draws the marker: a dot, or a pin when selected. The pin image loads asynchronously,
+    // so a later draw (e.g. deselected meanwhile) wins over an earlier one still waiting.
+    drawMarker () {
+      const { map } = this.getMapInstance()
+      if (!map) return
+      const id = this.markerId
+      const draw = ++this.drawCount
+      const visibility = this.showMarker ? 'visible' : 'none'
+
+      if (map.getLayer(id)) map.removeLayer(id)
+      if (!map.getSource(id)) map.addSource(id, makeSource(this.position))
+
+      const addLayer = layer => {
+        if (draw !== this.drawCount || !map.getSource(id)) return
+        if (map.getLayer(id)) map.removeLayer(id)
+        map.addLayer(layer)
+      }
+
+      if (this.selected) {
+        // Added once the image is ready, so it lands on top of the other markers
+        const label = trimLabel(this.selectedLabel)
+        addPinImage(map, selectedColour).then(image => addLayer({
+          id,
+          type: 'symbol',
+          source: id,
+          layout: {
+            visibility,
+            'icon-image': image,
+            'icon-anchor': 'bottom',
+            'icon-allow-overlap': true,
+            'icon-ignore-placement': true,
+            'text-field': label,
+            'text-font': ['Open Sans Semibold', 'Arial Unicode MS Bold'],
+            'text-size': 14,
+            'text-anchor': 'left',
+            'text-offset': [1.1, -1.9],
+            'text-allow-overlap': true,
+            'text-ignore-placement': true
+          },
+          paint: {
+            'text-color': selectedColour,
+            // White halo keeps the text readable on street and satellite tiles
+            'text-halo-color': '#ffffff',
+            'text-halo-width': 2
+          }
+        }))
+      } else {
+        addLayer({
+          id,
+          type: 'circle',
+          source: id,
+          filter: ['==', '$type', 'Point'],
+          layout: { visibility },
+          paint: {
+            'circle-radius': 8,
+            'circle-color': this.markerColour,
+            'circle-stroke-width': 2,
+            'circle-stroke-color': '#ffffff'
+          }
+        })
+      }
     }
   },
   mounted () {
@@ -206,32 +272,6 @@ export default {
   render () {
     return null
   }
-}
-
-function setMarker (map, id, centre, colour, showMarker) {
-  if (!map) {
-    return
-  }
-
-  if (map.getLayer(id)) {
-    map.removeLayer(id)
-    map.removeSource(id)
-  }
-
-  map.addSource(id, makeSource(centre))
-
-  const markerLayer = {
-    id,
-    type: 'circle',
-    source: id,
-    paint: paintCircle(colour),
-    filter: ['==', '$type', 'Point'],
-    layout: {
-      visibility: showMarker ? 'visible' : 'none'
-    }
-  }
-
-  map.addLayer(markerLayer)
 }
 
 function makeSource (centre) {
@@ -250,13 +290,29 @@ function makeSource (centre) {
   }
 }
 
-function paintCircle (colour) {
-  return {
-    'circle-radius': 6,
-    'circle-color': colour,
-    'circle-stroke-width': 5,
-    'circle-stroke-color': colour,
-    'circle-stroke-opacity': 0.5
-  }
+function trimLabel (label) {
+  const text = (Array.isArray(label) ? label[0] : label || '').toString().trim()
+  return text.length > LABEL_MAX_LENGTH ? text.slice(0, LABEL_MAX_LENGTH - 1).trimEnd() + '…' : text
+}
+
+// Teardrop pin in the given colour with a white outline and centre, pointing at the location.
+// Drawn at 2x so it stays sharp on high-density screens.
+function addPinImage (map, colour) {
+  const name = `q-map-pin-${colour}`
+  if (map.hasImage(name)) return Promise.resolve(name)
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="60" height="80" viewBox="0 0 30 40">
+    <path d="M15 1.5C7.5 1.5 1.5 7.4 1.5 14.8c0 9.9 13.5 23.7 13.5 23.7s13.5-13.8 13.5-23.7C28.5 7.4 22.5 1.5 15 1.5z"
+      fill="${colour}" stroke="#ffffff" stroke-width="2.5"/>
+    <circle cx="15" cy="15" r="5.5" fill="#ffffff"/>
+  </svg>`
+  return new Promise((resolve, reject) => {
+    const img = new Image(60, 80)
+    img.onload = () => {
+      if (!map.hasImage(name)) map.addImage(name, img, { pixelRatio: 2 })
+      resolve(name)
+    }
+    img.onerror = reject
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+  })
 }
 </script>
