@@ -232,11 +232,17 @@ export default {
         this.showingPopup = true
       }
 
+      // Every marker's layers, to work out which is on top where markers overlap
+      if (!map.__qMapMarkerLayers) map.__qMapMarkerLayers = new Set()
+      map.__qMapMarkerLayers.add(this.markerId)
+      map.__qMapMarkerLayers.add(`${this.markerId}-count`)
+
       if (!this.locked && !map.locked) {
         map.on('mouseenter', this.markerId, () => {
           canvas.style.cursor = 'grab'
         })
         map.on('mousedown', this.markerId, e => {
+          if (!this.isTopMarker(map, e)) return
           e.preventDefault()
           canvas.style.cursor = 'grabbing'
           popup.remove()
@@ -251,6 +257,8 @@ export default {
       }
 
       map.on('click', this.markerId, (e) => {
+        // Overlapping markers: only the one drawn on top responds
+        if (!this.isTopMarker(map, e)) return
         if (clickable) {
           this.$emit('click', { id: this.markerId, longitude: this.position[0], latitude: this.position[1] })
         }
@@ -282,10 +290,15 @@ export default {
       // Hover tooltip: shown while the pointer is over the marker, never on touch
       // Wraps within 260px: first line bold, any others muted
       const tooltip = new mapboxgl.Popup({ closeButton: false, closeOnClick: false, offset: [0, -30], maxWidth: this.tooltipMaxWidth || '260px', className: 'q-map-tooltip' })
-      map.on('mouseenter', this.markerId, () => {
+      // One tooltip on the map at a time, for the marker drawn on top (selected markers are on top)
+      map.on('mousemove', this.markerId, (e) => {
+        if (!this.isTopMarker(map, e)) return tooltip.remove()
+        if (tooltip.isOpen()) return
         const lines = (Array.isArray(this.hoverLabel) ? this.hoverLabel : [this.hoverLabel])
           .filter(l => l !== null && l !== undefined && String(l).trim() !== '')
         if (!lines.length || this.showingPopup) return
+        if (map.__qMapTooltip && map.__qMapTooltip !== tooltip) map.__qMapTooltip.remove()
+        map.__qMapTooltip = tooltip
         const box = document.createElement('div')
         box.style.cssText = 'font-size: 13px; line-height: 1.3; white-space: normal; overflow-wrap: anywhere;'
         lines.forEach((line, i) => {
@@ -300,6 +313,16 @@ export default {
       })
       map.on('mouseleave', this.markerId, () => tooltip.remove())
       map.on('click', this.markerId, () => tooltip.remove())
+    },
+    // Whether this marker is the top one under the pointer, so overlapping markers
+    // don't all show tooltips or all respond to one click
+    isTopMarker (map, e) {
+      const layers = map.__qMapMarkerLayers
+      if (!layers || !e || !e.point) return true
+      const ids = [...layers].filter(l => map.getLayer(l))
+      if (!ids.length) return true
+      const top = map.queryRenderedFeatures(e.point, { layers: ids })[0]
+      return !top || top.layer.id === this.markerId || top.layer.id === `${this.markerId}-count`
     },
     onMove (e, map) {
       map.getCanvasContainer().style.cursor = 'grabbing'
