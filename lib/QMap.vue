@@ -1,7 +1,7 @@
 <template>
   <q-card class="q-mb-md bg-transparent" flat>
     <q-card-section class="q-pa-none">
-      <div :style="`position: relative; padding: 0px; height: ${mapHeight};`">
+      <div ref="frame" :style="`position: relative; padding: 0px; height: ${mapHeight};`">
         <div :id="containerId" style="top: 0; bottom: 0; height: 100%; width: 100%; border-radius: 4px; box-shadow: 0 1px 5px rgba(0 0 0 / 20%), 0 2px 2px rgb(0 0 0 / 14%), 0 3px 1px -2px rgb(0 0 0 / 12%);"></div>
         <slot v-if="mapboxgl && map"></slot>
 
@@ -88,6 +88,7 @@ import findPosition from './find-position'
 
 export default {
   name: 'QMap',
+  emits: ['zoom'],
   props: [
     'defaultCentreToGeolocation',
     'centre-longitude',
@@ -326,7 +327,10 @@ export default {
         // Where the map started (after fitting the markers), for the recentre button
         this.startView = { center: map.getCenter(), zoom: map.getZoom() }
         this.map = map
+        this.$emit('zoom', map.getZoom())
       })
+      // zoom event: the zoom level after each zoom, e.g. to group markers that would overlap
+      map.on('zoomend', () => this.$emit('zoom', map.getZoom()))
     },
     destroyMap () {
       if (!this.map) {
@@ -367,6 +371,15 @@ export default {
     }
   },
   async mounted () {
+    // Pinch to zoom over the map (or anything on it, like the panel) zooms the map, never the whole page.
+    // Trackpad pinches arrive as ctrl + wheel; Safari also sends gesture events
+    const frame = this.$refs.frame
+    if (frame) {
+      this.stopPageZoom = e => { if (e.ctrlKey || e.type.startsWith('gesture')) e.preventDefault() }
+      frame.addEventListener('wheel', this.stopPageZoom, { passive: false })
+      frame.addEventListener('gesturestart', this.stopPageZoom, { passive: false })
+      frame.addEventListener('gesturechange', this.stopPageZoom, { passive: false })
+    }
     if (!this.mode) this.mode = this.styleOptions[0].value
     this.mapboxgl = mapboxgl
     this.ready = true
@@ -377,6 +390,12 @@ export default {
     this.render()
   },
   beforeUnmount () {
+    const frame = this.$refs.frame
+    if (frame && this.stopPageZoom) {
+      frame.removeEventListener('wheel', this.stopPageZoom)
+      frame.removeEventListener('gesturestart', this.stopPageZoom)
+      frame.removeEventListener('gesturechange', this.stopPageZoom)
+    }
     this.destroyMap()
   }
 }
@@ -489,6 +508,8 @@ function getCurrentPosition (options = {}) {
 </script>
 
 <style>
+/* Hover tooltips never take the pointer, so they can't flicker by covering their marker */
+.q-map-tooltip { pointer-events: none; }
 .q-map-panel {
   position: absolute; z-index: 2; left: 12px; top: 12px; width: min(var(--q-map-panel-width, 320px), calc(100% - 24px)); max-height: calc(100% - 24px);
   display: flex; flex-direction: column; background: #fff; border-radius: 8px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25); overflow: hidden;

@@ -35,6 +35,7 @@ $ npm install @wmfs/quasar-map-mapbox --save
     :marker-panel=true   // optional, a clicked marker's label + popup button open in a panel over the left of the map,
                          // and the map moves so the marker stays in view (instead of a popup by the marker)
     :focus-on={ longitude, latitude, paddingLeft, ... } // optional, pans (same zoom) so the point shows clear of a panel
+    @zoom=...            // optional, the zoom level once the map loads and after each zoom
     >
     <q-map-circle
       latitude=...  // marker position

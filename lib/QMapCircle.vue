@@ -3,7 +3,7 @@ import { throttle } from 'quasar'
 import OsGridRef, { LatLon } from 'geodesy/osgridref.js'
 import { v4 as uuidv4 } from 'uuid'
 import findPosition from './find-position'
-import { defineComponent, createApp } from 'vue'
+import { defineComponent, createApp, markRaw } from 'vue'
 
 const locationColour = '#443DF6'
 // Defaults for the colours below; each can be set with a prop
@@ -15,6 +15,8 @@ const DEFAULT_LABEL_MAX_LENGTH = 22
 // Pin sizes in CSS pixels: a normal pin and a bigger one for the selected marker
 const PIN_SIZE = { width: 20, height: 26 }
 const SELECTED_PIN_SIZE = { width: 30, height: 40 }
+// Hovered markers are drawn this much bigger
+const HOVER_SCALE = 1.25
 // A pin standing for several addresses at the same spot: a little bigger, with room for the count
 const GROUP_PIN_SIZE = { width: 26, height: 34 }
 // White centre of the pin (in the 30 x 40 drawing): bigger when it holds a count
@@ -94,6 +96,12 @@ export default {
       position: findPosition(this),
       show: this.showMarker,
       showingPopup: false,
+      hovered: false,
+      ownerToken: null,
+      listeners: [],
+      popup: null,
+      tooltip: null,
+      countTextSize: undefined,
       marker: null,
       drawCount: 0
     }
@@ -145,11 +153,17 @@ export default {
   },
   methods: {
     onLoad (mapboxgl, map) {
+      // Listeners on this marker's layer, removed with the marker
+      const on = (type, fn) => {
+        map.on(type, this.markerId, fn)
+        this.listeners.push(markRaw([type, fn]))
+      }
       this.drawMarker()
 
       // focusAfterOpen: false - Mapbox's close button is aria-hidden, so focusing it
       // makes browsers warn "Blocked aria-hidden on an element because its descendant retained focus"
       const popup = new mapboxgl.Popup({ closeButton: true, closeOnMove: true, focusAfterOpen: false })
+      this.popup = markRaw(popup)
       // Listening for @click makes the marker clickable (e.g. to choose a result)
       const clickable = !!(this.$.vnode.props && this.$.vnode.props.onClick)
       const canvas = map.getCanvasContainer()
@@ -240,10 +254,10 @@ export default {
       map.__qMapMarkerLayers.add(`${this.markerId}-count`)
 
       if (!this.locked && !map.locked) {
-        map.on('mouseenter', this.markerId, () => {
+        on('mouseenter', () => {
           canvas.style.cursor = 'grab'
         })
-        map.on('mousedown', this.markerId, e => {
+        on('mousedown', e => {
           if (!this.isTopMarker(map, e)) return
           e.preventDefault()
           canvas.style.cursor = 'grabbing'
@@ -253,12 +267,12 @@ export default {
           map.once('mouseup', e => this.onUp(e, map, onMove))
         })
       } else {
-        map.on('mouseenter', this.markerId, () => {
+        on('mouseenter', () => {
           if (this.label || clickable) canvas.style.cursor = 'pointer'
         })
       }
 
-      map.on('click', this.markerId, (e) => {
+      on('click', (e) => {
         // Overlapping markers: only the one drawn on top responds
         if (!this.isTopMarker(map, e)) return
         if (clickable) {
@@ -285,15 +299,16 @@ export default {
         }
       })
 
-      map.on('mouseleave', this.markerId, () => {
+      on('mouseleave', () => {
         canvas.style.cursor = ''
       })
 
       // Hover tooltip: shown while the pointer is over the marker, never on touch
       // Wraps within 260px: first line bold, any others muted
       const tooltip = new mapboxgl.Popup({ closeButton: false, closeOnClick: false, offset: [0, -30], maxWidth: this.tooltipMaxWidth || '260px', className: 'q-map-tooltip' })
+      this.tooltip = markRaw(tooltip)
       // One tooltip on the map at a time, for the marker drawn on top (selected markers are on top)
-      map.on('mousemove', this.markerId, (e) => {
+      on('mousemove', (e) => {
         if (!this.isTopMarker(map, e)) return tooltip.remove()
         if (tooltip.isOpen()) return
         const lines = (Array.isArray(this.hoverLabel) ? this.hoverLabel : [this.hoverLabel])
@@ -311,13 +326,75 @@ export default {
           row.textContent = String(line)
           box.appendChild(row)
         })
-        tooltip.setLngLat(this.position).setDOMContent(box).addTo(map)
+        tooltip.setOffset(this.tooltipOffsets()).setLngLat(this.position).setDOMContent(box).addTo(map)
       })
-      map.on('mouseleave', this.markerId, () => tooltip.remove())
-      map.on('click', this.markerId, () => tooltip.remove())
+      // The hovered marker grows a little, so it's clear which one the tooltip is for
+      tooltip.on('open', () => { this.hovered = true; this.applyHover(map) })
+      tooltip.on('close', () => { this.hovered = false; this.applyHover(map) })
+      on('mouseleave', () => tooltip.remove())
+      on('click', () => tooltip.remove())
+    },
+    // Tooltip clear of the (hovered) marker on whichever side Mapbox puts it: above it normally,
+    // below or beside it near the edge of the map, so it never covers the marker the pointer is on
+    tooltipOffsets () {
+      const gap = 6
+      let size
+      if (this.isSelected) size = SELECTED_PIN_SIZE
+      else if (this.shape === 'pin') size = Number(this.count) > 1 ? GROUP_PIN_SIZE : PIN_SIZE
+      else size = { width: 22, height: 22, dot: true }
+      const w = (size.width * HOVER_SCALE) / 2 + gap
+      // Pins stand on their tip, so their head is above the point; dots are centred on it
+      const above = size.dot ? -(size.height * HOVER_SCALE) / 2 - gap : -size.height * HOVER_SCALE - gap
+      const below = size.dot ? (size.height * HOVER_SCALE) / 2 + gap : gap
+      const middle = size.dot ? 0 : -(size.height * HOVER_SCALE) / 2
+      return {
+        bottom: [0, above],
+        top: [0, below],
+        left: [w, middle],
+        right: [-w, middle],
+        'bottom-left': [w, above],
+        'bottom-right': [-w, above],
+        'top-left': [w, below],
+        'top-right': [-w, below]
+      }
     },
     // Whether this marker is the top one under the pointer, so overlapping markers
     // don't all show tooltips or all respond to one click
+    // Hovered: on top, pins 25% bigger (growing up from the tip, count number kept in the head), dots bigger with a stronger halo
+    applyHover (map) {
+      try {
+        this.drawHover(map)
+      } catch (err) {
+        // The map or marker may be going away
+      }
+    },
+    drawHover (map) {
+      const id = this.markerId
+      const layer = map && map.style && map.getLayer(id)
+      if (!layer) return
+      const scale = this.hovered ? HOVER_SCALE : 1
+      const countId = `${id}-count`
+      // Hovered: drawn above every other marker. Afterwards: selected markers back on top
+      if (this.hovered) {
+        map.moveLayer(id)
+        if (map.getLayer(countId)) map.moveLayer(countId)
+      } else {
+        (map._qMapSelectedMarkers || new Set()).forEach(selectedId => {
+          if (map.getLayer(selectedId)) map.moveLayer(selectedId)
+          if (map.getLayer(`${selectedId}-count`)) map.moveLayer(`${selectedId}-count`)
+        })
+      }
+      if (layer.type === 'circle') {
+        map.setPaintProperty(id, 'circle-radius', 6 * scale)
+        map.setPaintProperty(id, 'circle-stroke-opacity', this.hovered ? 0.8 : 0.5)
+        return
+      }
+      map.setLayoutProperty(id, 'icon-size', scale)
+      if (map.getLayer(countId)) {
+        if (this.countTextSize === undefined) this.countTextSize = map.getLayoutProperty(countId, 'text-size')
+        map.setLayoutProperty(countId, 'text-size', this.countTextSize * scale)
+      }
+    },
     isTopMarker (map, e) {
       const layers = map.__qMapMarkerLayers
       if (!layers || !e || !e.point) return true
@@ -376,6 +453,9 @@ export default {
       const outline = hex(this.outlineColor, DEFAULT_OUTLINE_COLOUR)
       const selectedIds = map._qMapSelectedMarkers || (map._qMapSelectedMarkers = new Set())
 
+      // This marker owns its layers (see beforeUnmount)
+      if (!this.ownerToken) this.ownerToken = markRaw({})
+      ;(map._qMapOwners || (map._qMapOwners = {}))[id] = this.ownerToken
       const selected = this.isSelected
       if (selected) selectedIds.add(id)
       else selectedIds.delete(id)
@@ -415,6 +495,8 @@ export default {
         if (map.getLayer(id)) map.removeLayer(id)
         map.addLayer(layer)
         if (extra) map.addLayer(extra)
+        this.countTextSize = undefined
+        if (this.hovered) this.applyHover(map)
         // Keep selected markers on top of the rest
         selectedIds.forEach(selectedId => {
           if (selectedId === id) return
@@ -506,8 +588,34 @@ export default {
     })
   },
   beforeUnmount () {
-    if (this.setSelectedPoint) this.setSelectedPoint(this.markerId, null)
+    // Take the marker off the map (e.g. when markers are regrouped as the map zooms).
+    // Never let clean-up break the page: the map may already be gone
+    try {
+      if (this.setSelectedPoint) this.setSelectedPoint(this.markerId, null)
+      if (this.tooltip) this.tooltip.remove()
+      if (this.popup) this.popup.remove()
+      const { map } = this.getMapInstance()
+      if (!map || !map.style) return
+      this.drawCount++
+      for (const [type, fn] of this.listeners) map.off(type, this.markerId, fn)
+      this.listeners = []
+      const id = this.markerId
+      // Another marker with the same id may have taken over its layers: leave them alone
+      if (map._qMapOwners && map._qMapOwners[id] !== this.ownerToken) return
+      if (map._qMapOwners) delete map._qMapOwners[id]
+      if (map._qMapSelectedMarkers) map._qMapSelectedMarkers.delete(id)
+      if (map.__qMapMarkerLayers) {
+        map.__qMapMarkerLayers.delete(id)
+        map.__qMapMarkerLayers.delete(`${id}-count`)
+      }
+      if (map.getLayer(`${id}-count`)) map.removeLayer(`${id}-count`)
+      if (map.getLayer(id)) map.removeLayer(id)
+      if (map.getSource(id)) map.removeSource(id)
+    } catch (err) {
+      console.log('QMapCircle: could not remove marker', this.markerId, err)
+    }
   },
+
   render () {
     return null
   }
