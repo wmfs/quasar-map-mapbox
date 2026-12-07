@@ -1,9 +1,59 @@
 <template>
   <q-card class="q-mb-md bg-transparent" flat>
     <q-card-section class="q-pa-none">
-      <div :style="$q.screen.gt.sm ? `padding: 0px; height: 50vh;` : `padding: 0px; height: 300px;`">
+      <div :style="$q.screen.gt.sm ? `position: relative; padding: 0px; height: 50vh;` : `position: relative; padding: 0px; height: 300px;`">
         <div :id="containerId" style="top: 0; bottom: 0; height: 100%; width: 100%; border-radius: 4px; box-shadow: 0 1px 5px rgba(0 0 0 / 20%), 0 2px 2px rgb(0 0 0 / 14%), 0 3px 1px -2px rgb(0 0 0 / 12%);"></div>
         <slot v-if="mapboxgl && map"></slot>
+
+        <!-- marker-panel: the clicked marker's details, in a panel over the left of the map -->
+        <div
+          v-if="panel"
+          ref="panel"
+          class="q-map-panel"
+          :class="{ 'q-map-panel--phone': $q.screen.lt.sm }"
+          role="region"
+          :aria-label="panel.lines[0] || 'Details'"
+        >
+          <div class="q-map-panel__head">
+            <div class="q-map-panel__title">{{ panel.lines[0] }}</div>
+            <button
+              type="button"
+              class="q-map-panel__close"
+              aria-label="Close"
+              @click="closePanel"
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            </button>
+          </div>
+          <div
+            ref="panelBody"
+            class="q-map-panel__body"
+            @scroll="checkPanelScroll"
+          >
+            <div
+              v-for="(line, i) in panel.lines.slice(1)"
+              :key="i"
+              class="q-map-panel__line"
+              :style="{ color: panel.secondaryColor }"
+            >{{ line }}</div>
+          </div>
+          <div
+            v-if="panelMore"
+            class="q-map-panel__more"
+            aria-hidden="true"
+          >Scroll for more</div>
+          <div
+            v-if="panel.actionLabel"
+            class="q-map-panel__actions"
+          >
+            <button
+              type="button"
+              class="q-map-panel__action"
+              :style="{ background: panel.actionColor, color: panel.actionTextColor }"
+              @click="panelAction"
+            >{{ panel.actionLabel }}</button>
+          </div>
+        </div>
       </div>
     </q-card-section>
 
@@ -49,11 +99,16 @@ export default {
     'fitMaxZoom',
     // Pans the map (keeping the zoom) so a point shows clear of something drawn over the map, e.g. a side panel:
     // { longitude, latitude, paddingLeft, paddingTop, paddingRight, paddingBottom } in px. Without a point it only changes the padding
-    'focusOn'
+    'focusOn',
+    // Show a clicked marker's details in a panel over the left of the map (moving the map so the marker stays in view),
+    // instead of a popup next to the marker
+    'markerPanel'
   ],
   provide () {
     return {
-      getMapInstance: () => ({ map: this.map, mapboxgl: this.mapboxgl })
+      getMapInstance: () => ({ map: this.map, mapboxgl: this.mapboxgl }),
+      openMarkerPanel: this.markerPanel ? content => this.openPanel(content) : null,
+      markerPanelId: () => (this.panel ? this.panel.id : null)
     }
   },
   components: { QMapCircle },
@@ -75,7 +130,9 @@ export default {
     return {
       components: [],
       center: [0, 0],
-      bounds: null
+      bounds: null,
+      panel: null,
+      panelMore: false
     }
   },
   watch: {
@@ -114,10 +171,42 @@ export default {
     }
   },
   methods: {
+    openPanel (content) {
+      this.panel = content
+      this.$nextTick(() => {
+        this.checkPanelScroll()
+        const el = this.$refs.panel
+        if (!this.map || !el) return
+        const gap = 12
+        const phone = this.$q.screen.lt.sm
+        const height = this.map.getContainer().clientHeight
+        this.map.easeTo({
+          center: [content.longitude, content.latitude],
+          duration: 400,
+          padding: phone
+            ? { top: Math.min(el.offsetHeight + gap * 2, Math.max(0, height - 60)), left: 0, right: 0, bottom: 0 }
+            : { left: el.offsetWidth + gap * 2, top: 0, right: 0, bottom: 0 }
+        })
+      })
+    },
+    closePanel () {
+      this.panel = null
+      if (this.map) this.map.easeTo({ duration: 400, padding: { left: 0, top: 0, right: 0, bottom: 0 } })
+    },
+    panelAction () {
+      const { onAction } = this.panel || {}
+      this.closePanel()
+      if (typeof onAction === 'function') onAction()
+    },
+    checkPanelScroll () {
+      const body = this.$refs.panelBody
+      this.panelMore = !!body && body.scrollTop + body.clientHeight < body.scrollHeight - 4
+    },
     render () {
       if (!this.ready) {
         return
       }
+      this.panel = null
 
       this.destroyMap()
 
@@ -279,3 +368,20 @@ function getCurrentPosition (options = {}) {
   })
 }
 </script>
+
+<style>
+.q-map-panel {
+  position: absolute; z-index: 2; left: 12px; top: 12px; width: min(320px, calc(100% - 24px)); max-height: calc(100% - 24px);
+  display: flex; flex-direction: column; background: #fff; border-radius: 8px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25); overflow: hidden;
+}
+.q-map-panel--phone { left: 12px; right: 12px; width: auto; }
+.q-map-panel__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 12px 12px 16px; border-bottom: 1px solid rgba(0, 0, 0, 0.12); }
+.q-map-panel__title { font-weight: 700; font-size: 17px; }
+.q-map-panel__close { flex: 0 0 auto; width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
+.q-map-panel__close:hover { background: rgba(0, 0, 0, 0.06); }
+.q-map-panel__close:focus-visible, .q-map-panel__action:focus-visible { outline: 3px solid #ffdd00; outline-offset: 0; }
+.q-map-panel__body { padding: 12px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.q-map-panel__more { padding: 6px; text-align: center; font-size: 13px; font-weight: 600; border-top: 1px solid rgba(0, 0, 0, 0.12); box-shadow: 0 -8px 12px -6px rgba(0, 0, 0, 0.15); }
+.q-map-panel__actions { padding: 12px 16px; border-top: 1px solid rgba(0, 0, 0, 0.12); }
+.q-map-panel__action { width: 100%; min-height: 40px; border: 0; border-radius: 4px; font: inherit; font-weight: 600; cursor: pointer; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3); }
+</style>

@@ -66,7 +66,21 @@ export default {
     // Popup lines after the first
     'popupSecondaryTextColor'
   ],
-  inject: ['getMapInstance'],
+  inject: {
+    getMapInstance: 'getMapInstance',
+    // From QMap with marker-panel: show the marker's details in the map's side panel instead of a popup
+    openMarkerPanel: { default: null },
+    markerPanelId: { default: () => () => null }
+  },
+  computed: {
+    // This marker's details are open in the side panel: drawn as the selected marker
+    panelOpen () {
+      return !!this.openMarkerPanel && this.markerPanelId() === this.markerId
+    },
+    isSelected () {
+      return !!this.selected || this.panelOpen
+    }
+  },
   data () {
     return {
       markerId: this.id || uuidv4(), // `${this._uid}`,
@@ -237,7 +251,23 @@ export default {
           this.$emit('click', { id: this.markerId, longitude: this.position[0], latitude: this.position[1] })
         }
         if (this.label) {
-          addPopup(e)
+          if (this.openMarkerPanel) {
+            this.openMarkerPanel({
+              id: this.markerId,
+              lines: (Array.isArray(this.label) ? this.label : [this.label])
+                .filter(l => l !== null && l !== undefined && String(l).trim() !== '' && String(l).trim() !== 'null')
+                .map(l => String(l)),
+              actionLabel: this.popupActionLabel || null,
+              actionColor: hex(this.popupActionColor, DEFAULT_POPUP_ACTION_COLOUR),
+              actionTextColor: hex(this.popupActionTextColor, DEFAULT_POPUP_ACTION_TEXT_COLOUR),
+              secondaryColor: hex(this.popupSecondaryTextColor, DEFAULT_POPUP_SECONDARY_TEXT_COLOUR),
+              longitude: this.position[0],
+              latitude: this.position[1],
+              onAction: () => this.$emit('popupAction', { id: this.markerId, longitude: this.position[0], latitude: this.position[1] })
+            })
+          } else {
+            addPopup(e)
+          }
         }
       })
 
@@ -246,12 +276,22 @@ export default {
       })
 
       // Hover tooltip: shown while the pointer is over the marker, never on touch
-      const tooltip = new mapboxgl.Popup({ closeButton: false, closeOnClick: false, offset: [0, -30], className: 'q-map-tooltip' })
+      // Wraps within 260px: first line bold, any others muted
+      const tooltip = new mapboxgl.Popup({ closeButton: false, closeOnClick: false, offset: [0, -30], maxWidth: '260px', className: 'q-map-tooltip' })
       map.on('mouseenter', this.markerId, () => {
-        if (!this.hoverLabel || this.showingPopup) return
+        const lines = (Array.isArray(this.hoverLabel) ? this.hoverLabel : [this.hoverLabel])
+          .filter(l => l !== null && l !== undefined && String(l).trim() !== '')
+        if (!lines.length || this.showingPopup) return
         const box = document.createElement('div')
-        box.style.cssText = 'font-weight: 600; font-size: 13px; white-space: nowrap;'
-        box.textContent = this.hoverLabel
+        box.style.cssText = 'font-size: 13px; line-height: 1.3; white-space: normal; overflow-wrap: anywhere;'
+        lines.forEach((line, i) => {
+          const row = document.createElement('div')
+          row.style.cssText = i === 0
+            ? 'font-weight: 600;'
+            : `margin-top: 2px; color: ${hex(this.popupSecondaryTextColor, DEFAULT_POPUP_SECONDARY_TEXT_COLOUR)};`
+          row.textContent = String(line)
+          box.appendChild(row)
+        })
         tooltip.setLngLat(this.position).setDOMContent(box).addTo(map)
       })
       map.on('mouseleave', this.markerId, () => tooltip.remove())
@@ -302,12 +342,13 @@ export default {
       const outline = hex(this.outlineColor, DEFAULT_OUTLINE_COLOUR)
       const selectedIds = map._qMapSelectedMarkers || (map._qMapSelectedMarkers = new Set())
 
-      if (this.selected) selectedIds.add(id)
+      const selected = this.isSelected
+      if (selected) selectedIds.add(id)
       else selectedIds.delete(id)
 
       const countId = `${id}-count`
       const count = Number.isInteger(Number(this.count)) && Number(this.count) > 1 ? Number(this.count) : 0
-      const grouped = count > 0 && (this.selected || this.shape === 'pin')
+      const grouped = count > 0 && (selected || this.shape === 'pin')
 
       if (map.getLayer(countId)) map.removeLayer(countId)
       if (map.getLayer(id)) map.removeLayer(id)
@@ -346,9 +387,9 @@ export default {
         })
       }
 
-      if (this.selected) {
+      if (selected) {
         const colour = this.selectedColor || this.markerColour
-        const label = trimLabel(this.selectedLabel, this.selectedLabelMaxLength)
+        const label = trimLabel(this.selectedLabel || (this.panelOpen ? this.label : ''), this.selectedLabelMaxLength)
         addPinImage(map, colour, outline, SELECTED_PIN_SIZE, grouped ? GROUP_PIN_CENTRE : PIN_CENTRE).then(image => addLayer({
           id,
           type: 'symbol',
@@ -422,6 +463,7 @@ export default {
   mounted () {
     const { map, mapboxgl } = this.getMapInstance()
     this.onLoad(mapboxgl, map)
+    this.$watch(() => this.panelOpen, () => this.drawMarker())
   },
   render () {
     return null
