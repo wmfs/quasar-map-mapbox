@@ -74,7 +74,9 @@ export default {
     getMapInstance: 'getMapInstance',
     // From QMap with marker-panel: show the marker's details in the map's side panel instead of a popup
     openMarkerPanel: { default: null },
-    markerPanelId: { default: () => () => null }
+    markerPanelId: { default: () => () => null },
+    // From QMap: where the selected marker is, for its recentre button
+    setSelectedPoint: { default: null }
   },
   computed: {
     // This marker's details are open in the side panel: drawn as the selected marker
@@ -377,6 +379,8 @@ export default {
       const selected = this.isSelected
       if (selected) selectedIds.add(id)
       else selectedIds.delete(id)
+      // Only markers set as selected (not ones with the panel open) are where "recentre" goes back to
+      if (this.setSelectedPoint) this.setSelectedPoint(id, this.selected ? this.position : null)
 
       const countId = `${id}-count`
       const count = Number.isInteger(Number(this.count)) && Number(this.count) > 1 ? Number(this.count) : 0
@@ -496,6 +500,13 @@ export default {
     const { map, mapboxgl } = this.getMapInstance()
     this.onLoad(mapboxgl, map)
     this.$watch(() => this.panelOpen, () => this.drawMarker())
+    // Keep the recentre point up to date when a selected marker moves
+    this.$watch(() => this.position, () => {
+      if (this.setSelectedPoint) this.setSelectedPoint(this.markerId, this.selected ? this.position : null)
+    })
+  },
+  beforeUnmount () {
+    if (this.setSelectedPoint) this.setSelectedPoint(this.markerId, null)
   },
   render () {
     return null

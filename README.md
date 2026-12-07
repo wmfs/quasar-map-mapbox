@@ -28,7 +28,10 @@ $ npm install @wmfs/quasar-map-mapbox --save
     :map-styles=[{ value, label, style, pitch, bearing }] // optional, styles to switch between (one hides the switch)
     :zoom=16 :fly-to-zoom=15 :geolocation-zoom=9          // optional zoom levels
     height=...           // optional CSS height, default 50vh (300px on small screens)
-    :panel-width=320 focus-color=... :text={ close, scrollForMore, details } // optional, for marker-panel
+    :panel-width=320 focus-color=... // optional, for marker-panel
+    :text={ close, scrollForMore, details, recentreSelected, recentreStart } // optional wording
+    :recentre=true       // optional, button under the zoom buttons: back to the selected marker, else the starting view.
+                         // Default true; never on a locked map that can't be dragged
     :marker-panel=true   // optional, a clicked marker's label + popup button open in a panel over the left of the map,
                          // and the map moves so the marker stays in view (instead of a popup by the marker)
     :focus-on={ longitude, latitude, paddingLeft, ... } // optional, pans (same zoom) so the point shows clear of a panel

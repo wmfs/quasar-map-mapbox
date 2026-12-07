@@ -116,8 +116,11 @@ export default {
     // marker-panel width in px (default 320), focus outline colour (default #ffdd00)
     'panelWidth',
     'focusColor',
-    // Wording: { close, scrollForMore, details }
+    // Wording: { close, scrollForMore, details, recentreSelected, recentreStart }
     'text',
+    // Recentre button under the zoom buttons: back to the selected marker, or the starting view if none is selected.
+    // Default true; false hides it. Never shown on a locked map that can't be dragged
+    'recentre',
     // Show a clicked marker's details in a panel over the left of the map (moving the map so the marker stays in view),
     // instead of a popup next to the marker
     'markerPanel'
@@ -126,6 +129,8 @@ export default {
     return {
       getMapInstance: () => ({ map: this.map, mapboxgl: this.mapboxgl }),
       openMarkerPanel: this.markerPanel ? content => this.openPanel(content) : null,
+      // Markers with selected set say where they are, for the recentre button
+      setSelectedPoint: (id, position) => this.setSelectedPoint(id, position),
       markerPanelId: () => (this.panel ? this.panel.id : null)
     }
   },
@@ -147,6 +152,14 @@ export default {
     modeOptions () {
       return this.styleOptions.map(o => ({ label: o.label || o.value, value: o.value }))
     },
+    // The selected marker the recentre button goes back to (the latest one, if several)
+    selectedPoint () {
+      const points = Object.values(this.selectedPoints)
+      return points.length ? points[points.length - 1] : null
+    },
+    showRecentre () {
+      return this.recentre !== false && this.recentre !== 'false' && (!this.locked || this.draggable)
+    },
     mapHeight () {
       if (typeof this.height === 'string' && this.height.trim()) return this.height.trim()
       if (Number(this.height) > 0) return `${Number(this.height)}px`
@@ -159,10 +172,15 @@ export default {
       center: [0, 0],
       bounds: null,
       panel: null,
-      panelMore: false
+      panelMore: false,
+      selectedPoints: {},
+      startView: null
     }
   },
   watch: {
+    selectedPoint () {
+      this.updateRecentreLabel()
+    },
     focusOn: {
       handler (focus) {
         if (!this.map || !focus) return
@@ -200,6 +218,60 @@ export default {
   methods: {
     t (key) {
       return (this.text && typeof this.text[key] === 'string') ? this.text[key] : DEFAULT_TEXT[key]
+    },
+    setSelectedPoint (id, position) {
+      const next = { ...this.selectedPoints }
+      if (Array.isArray(position) && position.length === 2 && position.every(n => Number.isFinite(Number(n)))) {
+        next[id] = position.map(Number)
+      } else {
+        delete next[id]
+      }
+      this.selectedPoints = next
+    },
+    // Back to the selected marker (at least the starting zoom), otherwise to the starting view
+    recentreMap () {
+      if (!this.map) return
+      const start = this.startView || { center: this.map.getCenter(), zoom: this.map.getZoom() }
+      if (this.selectedPoint) {
+        this.map.easeTo({ center: this.selectedPoint, zoom: Math.max(this.map.getZoom(), start.zoom), duration: 600 })
+      } else {
+        this.map.easeTo({ center: start.center, zoom: start.zoom, duration: 600 })
+      }
+    },
+    updateRecentreLabel () {
+      const button = this.recentreButton
+      if (!button) return
+      const label = this.selectedPoint ? this.t('recentreSelected') : this.t('recentreStart')
+      button.title = label
+      button.setAttribute('aria-label', label)
+    },
+    addRecentreControl (map) {
+      if (!this.showRecentre) return
+      const vm = this
+      this.recentreControl = {
+        onAdd () {
+          const box = document.createElement('div')
+          box.className = 'mapboxgl-ctrl mapboxgl-ctrl-group'
+          const button = document.createElement('button')
+          button.type = 'button'
+          button.className = 'q-map-recentre'
+          button.innerHTML = '<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" style="display:block;margin:auto">' +
+            '<circle cx="10" cy="10" r="5" fill="none" stroke="currentColor" stroke-width="2"/>' +
+            '<circle cx="10" cy="10" r="1.8" fill="currentColor"/>' +
+            '<path d="M10 1.5v3M10 15.5v3M1.5 10h3M15.5 10h3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
+          button.addEventListener('click', () => vm.recentreMap())
+          box.appendChild(button)
+          vm.recentreButton = button
+          vm.updateRecentreLabel()
+          this.box = box
+          return box
+        },
+        onRemove () {
+          if (this.box && this.box.parentNode) this.box.parentNode.removeChild(this.box)
+          vm.recentreButton = null
+        }
+      }
+      map.addControl(this.recentreControl)
     },
     openPanel (content) {
       this.panel = content
@@ -248,8 +320,11 @@ export default {
 
       const map = new this.mapboxgl.Map(options)
       map.addControl(this.navigationControl)
+      this.addRecentreControl(map)
       map.locked = this.locked
       map.on('load', () => {
+        // Where the map started (after fitting the markers), for the recentre button
+        this.startView = { center: map.getCenter(), zoom: map.getZoom() }
         this.map = map
       })
     },
@@ -260,6 +335,10 @@ export default {
 
       if (this.navigationControl) {
         this.map.removeControl(this.navigationControl)
+      }
+      if (this.recentreControl) {
+        this.map.removeControl(this.recentreControl)
+        this.recentreControl = null
       }
 
       this.map.remove()
@@ -308,7 +387,13 @@ const DEFAULT_STYLES = [
   { value: '3d', label: '3D Buildings', style: 'mapbox://styles/mapbox/light-v9', pitch: 45, bearing: -17.6 }
 ]
 
-const DEFAULT_TEXT = { close: 'Close', scrollForMore: 'Scroll for more', details: 'Details' }
+const DEFAULT_TEXT = {
+  close: 'Close',
+  scrollForMore: 'Scroll for more',
+  details: 'Details',
+  recentreSelected: 'Back to selected',
+  recentreStart: 'Back to start'
+}
 
 function positiveNumber (value, fallback) {
   return Number(value) > 0 ? Number(value) : fallback
