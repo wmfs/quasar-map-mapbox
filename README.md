@@ -24,6 +24,11 @@ $ npm install @wmfs/quasar-map-mapbox --save
     centre-longitude=... 
     :locked=true|false   // whether the map can be panned and clicked 
     :fit-max-zoom=17     // optional, closest zoom when fitting several markers into view
+    access-token=...     // optional, Mapbox token, default process.env.MAPBOX_ACCESS_TOKEN
+    :map-styles=[{ value, label, style, pitch, bearing }] // optional, styles to switch between (one hides the switch)
+    :zoom=16 :fly-to-zoom=15 :geolocation-zoom=9          // optional zoom levels
+    height=...           // optional CSS height, default 50vh (300px on small screens)
+    :panel-width=320 focus-color=... :text={ close, scrollForMore, details } // optional, for marker-panel
     :marker-panel=true   // optional, a clicked marker's label + popup button open in a panel over the left of the map,
                          // and the map moves so the marker stays in view (instead of a popup by the marker)
     :focus-on={ longitude, latitude, paddingLeft, ... } // optional, pans (same zoom) so the point shows clear of a panel
@@ -42,6 +47,8 @@ $ npm install @wmfs/quasar-map-mapbox --save
       :count=8               // optional, things at this spot; above 1 it shows on the pin
       marker-label=...       // optional, short text always shown beside the pin
       hover-label=...        // optional, tooltip while the pointer is over the marker: text, or lines (first one bold)
+      tooltip-max-width=...  // optional, default 260px
+      :label-font=[...]      // optional, font stack for text drawn on the map, from the style's fonts
       :popup-items=[...]     // optional, [{ lines: [...], actionLabel }] listed in the popup, each with a button
       @popupItemAction=...   // optional, called with { id, index } when an item's button is clicked
       shape='dot'|'pin'      // optional, default 'dot'

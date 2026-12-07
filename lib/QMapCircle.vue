@@ -53,6 +53,10 @@ export default {
     'markerLabel',
     // Text shown in a small tooltip while the pointer is over the marker, e.g. "Unit L11, Bullring Link"
     'hoverLabel',
+    // Max width of the hover tooltip (CSS, default 260px)
+    'tooltipMaxWidth',
+    // Font stack for text drawn on the map (labels, counts), from the map style's fonts. Default ['Open Sans Semibold', 'Arial Unicode MS Bold']
+    'labelFont',
     // Number of things at this spot (e.g. units in one building). Above 1 it is shown on the pin
     'count',
     // A list in the popup instead of label lines, one entry per thing at this spot:
@@ -277,7 +281,7 @@ export default {
 
       // Hover tooltip: shown while the pointer is over the marker, never on touch
       // Wraps within 260px: first line bold, any others muted
-      const tooltip = new mapboxgl.Popup({ closeButton: false, closeOnClick: false, offset: [0, -30], maxWidth: '260px', className: 'q-map-tooltip' })
+      const tooltip = new mapboxgl.Popup({ closeButton: false, closeOnClick: false, offset: [0, -30], maxWidth: this.tooltipMaxWidth || '260px', className: 'q-map-tooltip' })
       map.on('mouseenter', this.markerId, () => {
         const lines = (Array.isArray(this.hoverLabel) ? this.hoverLabel : [this.hoverLabel])
           .filter(l => l !== null && l !== undefined && String(l).trim() !== '')
@@ -326,6 +330,11 @@ export default {
       this.position = [this.longitude, this.latitude]
       this.moveMarker()
     },
+    fontStack (fallback) {
+      if (Array.isArray(this.labelFont) && this.labelFont.length) return this.labelFont
+      if (typeof this.labelFont === 'string' && this.labelFont.trim()) return [this.labelFont.trim()]
+      return fallback
+    },
     moveMarker () {
       const { map } = this.getMapInstance()
       const source = map && map.getSource(this.markerId)
@@ -362,7 +371,7 @@ export default {
         layout: {
           visibility,
           'text-field': count > 99 ? '99+' : String(count),
-          'text-font': ['Open Sans Bold', 'Arial Unicode MS Bold'],
+          'text-font': this.fontStack(['Open Sans Bold', 'Arial Unicode MS Bold']),
           'text-size': size.height >= SELECTED_PIN_SIZE.height ? 12 : 11,
           'text-anchor': 'center',
           // Centre of the head is 25/40 of the pin's height above its tip
@@ -401,7 +410,7 @@ export default {
             'icon-allow-overlap': true,
             'icon-ignore-placement': true,
             'text-field': label,
-            'text-font': ['Open Sans Semibold', 'Arial Unicode MS Bold'],
+            'text-font': this.fontStack(['Open Sans Semibold', 'Arial Unicode MS Bold']),
             'text-size': 14,
             'text-anchor': 'left',
             'text-offset': [1.1, -1.9],
@@ -431,7 +440,7 @@ export default {
             ...(text
               ? {
                   'text-field': text,
-                  'text-font': ['Open Sans Semibold', 'Arial Unicode MS Bold'],
+                  'text-font': this.fontStack(['Open Sans Semibold', 'Arial Unicode MS Bold']),
                   'text-size': 13,
                   'text-anchor': 'left',
                   'text-offset': [0.9, -1.3],
