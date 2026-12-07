@@ -15,6 +15,11 @@ const DEFAULT_LABEL_MAX_LENGTH = 22
 // Pin sizes in CSS pixels: a normal pin and a bigger one for the selected marker
 const PIN_SIZE = { width: 20, height: 26 }
 const SELECTED_PIN_SIZE = { width: 30, height: 40 }
+// A pin standing for several addresses at the same spot: a little bigger, with room for the count
+const GROUP_PIN_SIZE = { width: 26, height: 34 }
+// White centre of the pin (in the 30 x 40 drawing): bigger when it holds a count
+const PIN_CENTRE = 5.5
+const GROUP_PIN_CENTRE = 9
 // const prevLocationColour = '#6666D8'
 
 export default {
@@ -44,6 +49,15 @@ export default {
     'selectedLabelMaxLength',
     // Optional button in the popup, e.g. "Choose this address". Clicking it emits popupAction
     'popupActionLabel',
+    // Short text always shown beside the (unselected) pin, e.g. "8 addresses"
+    'markerLabel',
+    // Text shown in a small tooltip while the pointer is over the marker, e.g. "Unit L11, Bullring Link"
+    'hoverLabel',
+    // Number of things at this spot (e.g. units in one building). Above 1 it is shown on the pin
+    'count',
+    // A list in the popup instead of label lines, one entry per thing at this spot:
+    // [{ lines: ['Unit 1', 'High Street'], actionLabel: 'Choose this address' }]. Each button emits popupItemAction with { index }
+    'popupItems',
     // Colours (hex): pin outline and centre, and the halo around the selected label
     'outlineColor',
     // Popup button background and text
@@ -88,6 +102,12 @@ export default {
     },
     selectedLabel () {
       if (this.selected) this.drawMarker()
+    },
+    count () {
+      this.drawMarker()
+    },
+    markerLabel () {
+      this.drawMarker()
     },
     color () {
       this.markerColour = this.color || locationColour
@@ -146,7 +166,25 @@ export default {
           `background: ${hex(this.popupActionColor, DEFAULT_POPUP_ACTION_COLOUR)}; color: ${hex(this.popupActionTextColor, DEFAULT_POPUP_ACTION_TEXT_COLOUR)}; font: inherit; font-weight: 600; ` +
           'cursor: pointer; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);'
 
-        if (this.popupActionLabel) {
+        const items = Array.isArray(this.popupItems) ? this.popupItems.filter(item => item && Array.isArray(item.lines)) : []
+
+        if (items.length) {
+          // Several things at one spot: a title, then each with its own button
+          const onItem = index => {
+            popup.remove()
+            this.$emit('popupItemAction', { id: this.markerId, index })
+          }
+          popupComponent = defineComponent({
+            template: `<div style="min-width: 200px; max-height: 280px; overflow-y: auto;">
+              <div v-if="title" style="font-weight: 700; margin-bottom: 4px;">{{ title }}</div>
+              <div v-for="(item, i) in items" :key="i" style="padding-top: 8px; margin-top: 8px; border-top: 1px solid rgba(0, 0, 0, 0.12);">
+                <div v-for="(l, j) in item.lines.filter(l => l)" :key="j" :style="j === 0 ? 'font-weight: 600;' : secondaryStyle">{{ l }}</div>
+                <button v-if="item.actionLabel" type="button" @click="onItem(i)" :style="buttonStyle" :aria-label="item.actionLabel + ': ' + item.lines[0]">{{ item.actionLabel }}</button>
+              </div>
+            </div>`,
+            setup: () => ({ title: label[0] || '', items, onItem, secondaryStyle, buttonStyle })
+          })
+        } else if (this.popupActionLabel) {
           // Label lines are shown as text here, not compiled as a template
           const onAction = () => {
             popup.remove()
@@ -206,6 +244,18 @@ export default {
       map.on('mouseleave', this.markerId, () => {
         canvas.style.cursor = ''
       })
+
+      // Hover tooltip: shown while the pointer is over the marker, never on touch
+      const tooltip = new mapboxgl.Popup({ closeButton: false, closeOnClick: false, offset: [0, -30], className: 'q-map-tooltip' })
+      map.on('mouseenter', this.markerId, () => {
+        if (!this.hoverLabel || this.showingPopup) return
+        const box = document.createElement('div')
+        box.style.cssText = 'font-weight: 600; font-size: 13px; white-space: nowrap;'
+        box.textContent = this.hoverLabel
+        tooltip.setLngLat(this.position).setDOMContent(box).addTo(map)
+      })
+      map.on('mouseleave', this.markerId, () => tooltip.remove())
+      map.on('click', this.markerId, () => tooltip.remove())
     },
     onMove (e, map) {
       map.getCanvasContainer().style.cursor = 'grabbing'
@@ -255,23 +305,51 @@ export default {
       if (this.selected) selectedIds.add(id)
       else selectedIds.delete(id)
 
+      const countId = `${id}-count`
+      const count = Number.isInteger(Number(this.count)) && Number(this.count) > 1 ? Number(this.count) : 0
+      const grouped = count > 0 && (this.selected || this.shape === 'pin')
+
+      if (map.getLayer(countId)) map.removeLayer(countId)
       if (map.getLayer(id)) map.removeLayer(id)
       if (!map.getSource(id)) map.addSource(id, makeSource(this.position))
 
-      const addLayer = layer => {
+      // The count sits in the pin's white centre, in the pin's colour
+      const countLayer = (colour, size) => ({
+        id: countId,
+        type: 'symbol',
+        source: id,
+        layout: {
+          visibility,
+          'text-field': count > 99 ? '99+' : String(count),
+          'text-font': ['Open Sans Bold', 'Arial Unicode MS Bold'],
+          'text-size': size.height >= SELECTED_PIN_SIZE.height ? 12 : 11,
+          'text-anchor': 'center',
+          // Centre of the head is 25/40 of the pin's height above its tip
+          'text-offset': [0, -(size.height * 0.625) / (size.height >= SELECTED_PIN_SIZE.height ? 12 : 11)],
+          'text-allow-overlap': true,
+          'text-ignore-placement': true
+        },
+        paint: { 'text-color': colour }
+      })
+
+      const addLayer = (layer, extra) => {
         if (draw !== this.drawCount || !map.getSource(id)) return
+        if (map.getLayer(countId)) map.removeLayer(countId)
         if (map.getLayer(id)) map.removeLayer(id)
         map.addLayer(layer)
+        if (extra) map.addLayer(extra)
         // Keep selected markers on top of the rest
         selectedIds.forEach(selectedId => {
-          if (selectedId !== id && map.getLayer(selectedId)) map.moveLayer(selectedId)
+          if (selectedId === id) return
+          if (map.getLayer(selectedId)) map.moveLayer(selectedId)
+          if (map.getLayer(`${selectedId}-count`)) map.moveLayer(`${selectedId}-count`)
         })
       }
 
       if (this.selected) {
         const colour = this.selectedColor || this.markerColour
         const label = trimLabel(this.selectedLabel, this.selectedLabelMaxLength)
-        addPinImage(map, colour, outline, SELECTED_PIN_SIZE).then(image => addLayer({
+        addPinImage(map, colour, outline, SELECTED_PIN_SIZE, grouped ? GROUP_PIN_CENTRE : PIN_CENTRE).then(image => addLayer({
           id,
           type: 'symbol',
           source: id,
@@ -295,9 +373,11 @@ export default {
             'text-halo-color': outline,
             'text-halo-width': 2
           }
-        }))
+        }, grouped ? countLayer(colour, SELECTED_PIN_SIZE) : null))
       } else if (this.shape === 'pin') {
-        addPinImage(map, this.markerColour, outline, PIN_SIZE).then(image => addLayer({
+        const size = grouped ? GROUP_PIN_SIZE : PIN_SIZE
+        const text = typeof this.markerLabel === 'string' ? this.markerLabel.trim() : ''
+        addPinImage(map, this.markerColour, outline, size, grouped ? GROUP_PIN_CENTRE : PIN_CENTRE).then(image => addLayer({
           id,
           type: 'symbol',
           source: id,
@@ -306,9 +386,21 @@ export default {
             'icon-image': image,
             'icon-anchor': 'bottom',
             'icon-allow-overlap': true,
-            'icon-ignore-placement': true
-          }
-        }))
+            'icon-ignore-placement': true,
+            ...(text
+              ? {
+                  'text-field': text,
+                  'text-font': ['Open Sans Semibold', 'Arial Unicode MS Bold'],
+                  'text-size': 13,
+                  'text-anchor': 'left',
+                  'text-offset': [0.9, -1.3],
+                  'text-allow-overlap': true,
+                  'text-ignore-placement': true
+                }
+              : {})
+          },
+          paint: text ? { 'text-color': this.markerColour, 'text-halo-color': outline, 'text-halo-width': 2 } : {}
+        }, grouped ? countLayer(this.markerColour, size) : null))
       } else {
         addLayer({
           id,
@@ -375,13 +467,13 @@ function shortAddress (text) {
 
 // Teardrop pin in the given colour with a white outline and centre, pointing at the location.
 // Drawn at 2x so it stays sharp on high-density screens.
-function addPinImage (map, colour, outline, size) {
-  const name = `q-map-pin-${colour}-${outline}-${size.width}x${size.height}`
+function addPinImage (map, colour, outline, size, centre = PIN_CENTRE) {
+  const name = `q-map-pin-${colour}-${outline}-${size.width}x${size.height}-${centre}`
   if (map.hasImage(name)) return Promise.resolve(name)
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width * 2}" height="${size.height * 2}" viewBox="0 0 30 40">
     <path d="M15 1.5C7.5 1.5 1.5 7.4 1.5 14.8c0 9.9 13.5 23.7 13.5 23.7s13.5-13.8 13.5-23.7C28.5 7.4 22.5 1.5 15 1.5z"
       fill="${colour}" stroke="${outline}" stroke-width="2.5"/>
-    <circle cx="15" cy="15" r="5.5" fill="${outline}"/>
+    <circle cx="15" cy="15" r="${centre}" fill="${outline}"/>
   </svg>`
   return new Promise((resolve, reject) => {
     const img = new Image(size.width * 2, size.height * 2)

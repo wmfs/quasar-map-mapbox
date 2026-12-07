@@ -23,6 +23,8 @@ $ npm install @wmfs/quasar-map-mapbox --save
     centre-latitude=...  // initial centre
     centre-longitude=... 
     :locked=true|false   // whether the map can be panned and clicked 
+    :fit-max-zoom=17     // optional, closest zoom when fitting several markers into view
+    :focus-on={ longitude, latitude, paddingLeft, ... } // optional, pans (same zoom) so the point shows clear of a panel
     >
     <q-map-circle
       latitude=...  // marker position
@@ -35,6 +37,11 @@ $ npm install @wmfs/quasar-map-mapbox --save
       popup-action-label=... // optional, adds a button to the label popup
       @popupAction=...       // optional, called with { id, latitude, longitude } when that button is clicked
       @popupClose=...        // optional, called with { id } when the popup closes
+      :count=8               // optional, things at this spot; above 1 it shows on the pin
+      marker-label=...       // optional, short text always shown beside the pin
+      hover-label=...        // optional, tooltip while the pointer is over the marker
+      :popup-items=[...]     // optional, [{ lines: [...], actionLabel }] listed in the popup, each with a button
+      @popupItemAction=...   // optional, called with { id, index } when an item's button is clicked
       shape='dot'|'pin'      // optional, default 'dot'
       :selected=true|false   // optional, draws a bigger pin on top of the other markers
       selected-color=...     // optional, colour of the selected pin and its label, default color

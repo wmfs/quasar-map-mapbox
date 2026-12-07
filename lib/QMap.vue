@@ -43,7 +43,13 @@ export default {
     'locked',
     'draggable',
     'id',
-    'mapFlyTo'
+    'mapFlyTo',
+    // Closest zoom when fitting several markers into view, so markers at (nearly) the same spot
+    // don't zoom right in. Default 17 (street level)
+    'fitMaxZoom',
+    // Pans the map (keeping the zoom) so a point shows clear of something drawn over the map, e.g. a side panel:
+    // { longitude, latitude, paddingLeft, paddingTop, paddingRight, paddingBottom } in px. Without a point it only changes the padding
+    'focusOn'
   ],
   provide () {
     return {
@@ -73,6 +79,21 @@ export default {
     }
   },
   watch: {
+    focusOn: {
+      handler (focus) {
+        if (!this.map || !focus) return
+        const px = v => (Number(v) > 0 ? Number(v) : 0)
+        const options = {
+          duration: 400,
+          padding: { top: px(focus.paddingTop), right: px(focus.paddingRight), bottom: px(focus.paddingBottom), left: px(focus.paddingLeft) }
+        }
+        if (Number.isFinite(Number(focus.longitude)) && Number.isFinite(Number(focus.latitude))) {
+          options.center = [Number(focus.longitude), Number(focus.latitude)]
+        }
+        this.map.easeTo(options)
+      },
+      deep: true
+    },
     mapFlyTo: {
       handler (center) {
         if (!this.map) {
@@ -130,7 +151,7 @@ export default {
         container: this.containerId,
         center: this.center,
         bounds: this.bounds,
-        fitBoundsOptions: { padding: 20 },
+        fitBoundsOptions: { padding: 20, maxZoom: Number(this.fitMaxZoom) > 0 ? Number(this.fitMaxZoom) : 17 },
         interactive: !this.locked ? true : this.draggable,
         zoom: 16
       }
