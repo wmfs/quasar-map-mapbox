@@ -1,3 +1,14 @@
+## [1.34.0](https://github.com/wmfs/quasar-map-mapbox/compare/v1.33.0...v1.34.0) (2026-12-08)
+
+### New Feature(s) :rocket:
+
+* [sc-34700] Address picker (Input.Address) and consistent map pins and popups ([#185](https://github.com/wmfs/quasar-map-mapbox/issues/185)) ([d7c7ffe](https://github.com/wmfs/quasar-map-mapbox/commit/d7c7ffeea588d907e94693e680f214e2cd4aa9f6))
+
+### CICD Configuration Changes :construction_worker:
+
+* add tymly-ci commit check [sc-34622] ([#183](https://github.com/wmfs/quasar-map-mapbox/issues/183)) ([2c66171](https://github.com/wmfs/quasar-map-mapbox/commit/2c66171c86345b5042274a14eb4dfa58cb76d361))
+* use wmfs/tymly-ci@1 [sc-34622] ([#184](https://github.com/wmfs/quasar-map-mapbox/issues/184)) ([067f9c4](https://github.com/wmfs/quasar-map-mapbox/commit/067f9c4bef6dfa0418ab070ded62888057ee9d66))
+
 ## [1.33.0](https://github.com/wmfs/quasar-map-mapbox/compare/v1.32.0...v1.33.0) (2026-11-05)
 
 ### Build system dependencies :hammer:
