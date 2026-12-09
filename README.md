@@ -35,6 +35,11 @@ $ npm install @wmfs/quasar-map-mapbox --save
     :marker-panel=true   // optional, a clicked marker's label + popup button open in a panel over the left of the map,
                          // and the map moves so the marker stays in view (instead of a popup by the marker)
     :focus-on={ longitude, latitude, paddingLeft, ... } // optional, pans (same zoom) so the point shows clear of a panel
+    :scale=true          // optional, distance bar (metric) in the bottom left. Default false
+    :fullscreen=true     // optional, full screen button (not offered where the browser can't, e.g. iPhone Safari). Default false
+    :geolocate=true      // optional, "my location" button: shows and follows the user's position. Default false;
+                         // never on a locked map that can't be dragged
+    :hide-poi=true       // optional, hides the style's points of interest (shop, restaurant icons...). Default false
     @zoom=...            // optional, the zoom level once the map loads and after each zoom
     >
     <q-map-circle
