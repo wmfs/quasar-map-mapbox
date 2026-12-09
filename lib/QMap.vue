@@ -124,7 +124,16 @@ export default {
     'recentre',
     // Show a clicked marker's details in a panel over the left of the map (moving the map so the marker stays in view),
     // instead of a popup next to the marker
-    'markerPanel'
+    'markerPanel',
+    // Optional map controls, all off by default:
+    // scale: a distance bar (metric) in the bottom left
+    'scale',
+    // fullscreen: a button to show the map (with its marker panel) full screen. Not offered by browsers that can't, e.g. iPhone Safari
+    'fullscreen',
+    // geolocate: a "my location" button that shows the user's position and accuracy, and follows them. Never on a locked map that can't be dragged
+    'geolocate',
+    // hidePoi: hide the map style's points of interest (shop, restaurant and other place icons and names), so they don't compete with the markers
+    'hidePoi'
   ],
   provide () {
     return {
@@ -158,8 +167,12 @@ export default {
       const points = Object.values(this.selectedPoints)
       return points.length ? points[points.length - 1] : null
     },
+    // A locked map that can't be dragged never moves, so buttons that move it are left off
+    canMove () {
+      return !this.locked || !!this.draggable
+    },
     showRecentre () {
-      return this.recentre !== false && this.recentre !== 'false' && (!this.locked || this.draggable)
+      return this.recentre !== false && this.recentre !== 'false' && this.canMove
     },
     mapHeight () {
       if (typeof this.height === 'string' && this.height.trim()) return this.height.trim()
@@ -274,6 +287,29 @@ export default {
       }
       map.addControl(this.recentreControl)
     },
+    // The optional Mapbox controls. map.remove() takes them away with the map
+    addOptionalControls (map) {
+      if (isOn(this.geolocate) && this.canMove) {
+        map.addControl(new this.mapboxgl.GeolocateControl({
+          positionOptions: { enableHighAccuracy: true },
+          trackUserLocation: true,
+          showUserHeading: true
+        }))
+      }
+      if (isOn(this.fullscreen)) {
+        // The frame, not just the map, so the marker panel stays visible full screen
+        map.addControl(new this.mapboxgl.FullscreenControl({ container: this.$refs.frame }))
+      }
+      if (isOn(this.scale)) {
+        map.addControl(new this.mapboxgl.ScaleControl({ unit: 'metric' }), 'bottom-left')
+      }
+    },
+    // Points of interest are the style's layers named poi... (e.g. poi-label in Streets, poi-scalerank1 in older styles)
+    hidePointsOfInterest (map) {
+      for (const layer of map.getStyle().layers || []) {
+        if (layer.id.startsWith('poi')) map.setLayoutProperty(layer.id, 'visibility', 'none')
+      }
+    },
     openPanel (content) {
       this.panel = content
       this.$nextTick(() => {
@@ -322,6 +358,9 @@ export default {
       const map = new this.mapboxgl.Map(options)
       map.addControl(this.navigationControl)
       this.addRecentreControl(map)
+      this.addOptionalControls(map)
+      // As soon as the style loads, before the first frame is drawn, so the icons never flash up
+      if (isOn(this.hidePoi)) map.once('style.load', () => this.hidePointsOfInterest(map))
       map.locked = this.locked
       map.on('load', () => {
         // Where the map started (after fitting the markers), for the recentre button
@@ -412,6 +451,11 @@ const DEFAULT_TEXT = {
   details: 'Details',
   recentreSelected: 'Back to selected',
   recentreStart: 'Back to start'
+}
+
+// Options can arrive as true or 'true'
+function isOn (value) {
+  return value === true || value === 'true'
 }
 
 function positiveNumber (value, fallback) {
