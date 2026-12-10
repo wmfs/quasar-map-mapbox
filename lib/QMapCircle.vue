@@ -21,6 +21,8 @@ const HOVER_SCALE = 1.25
 const GROUP_PIN_SIZE = { width: 26, height: 34 }
 // White centre of the pin (in the 30 x 40 drawing): bigger when it holds a count
 const PIN_CENTRE = 5.5
+// Vehicle marker: a rounded square with a fire engine in it, centred on the location
+const VEHICLE_SIZE = { width: 26, height: 26 }
 const GROUP_PIN_CENTRE = 9
 // const prevLocationColour = '#6666D8'
 
@@ -39,7 +41,7 @@ export default {
     'showMarker',
     'label',
     'locked',
-    // 'dot' (default) or 'pin': a small teardrop pin pointing at the location
+    // 'dot' (default), 'pin': a small teardrop pin pointing at the location, or 'vehicle': a fire engine badge centred on it
     'shape',
     // Draw this marker as the selected one: a bigger pin, drawn on top of the other markers
     'selected',
@@ -341,6 +343,7 @@ export default {
       let size
       if (this.isSelected) size = SELECTED_PIN_SIZE
       else if (this.shape === 'pin') size = Number(this.count) > 1 ? GROUP_PIN_SIZE : PIN_SIZE
+      else if (this.shape === 'vehicle') size = { ...VEHICLE_SIZE, dot: true }
       else size = { width: 22, height: 22, dot: true }
       const w = (size.width * HOVER_SCALE) / 2 + gap
       // Pins stand on their tip, so their head is above the point; dots are centred on it
@@ -533,6 +536,19 @@ export default {
             'text-halo-width': 2
           }
         }, grouped ? countLayer(colour, SELECTED_PIN_SIZE) : null))
+      } else if (this.shape === 'vehicle') {
+        addVehicleImage(map, this.markerColour, outline, VEHICLE_SIZE).then(image => addLayer({
+          id,
+          type: 'symbol',
+          source: id,
+          layout: {
+            visibility,
+            'icon-image': image,
+            'icon-anchor': 'center',
+            'icon-allow-overlap': true,
+            'icon-ignore-placement': true
+          }
+        }))
       } else if (this.shape === 'pin') {
         const size = grouped ? GROUP_PIN_SIZE : PIN_SIZE
         const text = typeof this.markerLabel === 'string' ? this.markerLabel.trim() : ''
@@ -667,6 +683,31 @@ function addPinImage (map, colour, outline, size, centre = PIN_CENTRE) {
     <path d="M15 1.5C7.5 1.5 1.5 7.4 1.5 14.8c0 9.9 13.5 23.7 13.5 23.7s13.5-13.8 13.5-23.7C28.5 7.4 22.5 1.5 15 1.5z"
       fill="${colour}" stroke="${outline}" stroke-width="2.5"/>
     <circle cx="15" cy="15" r="${centre}" fill="${outline}"/>
+  </svg>`
+  return new Promise((resolve, reject) => {
+    const img = new Image(size.width * 2, size.height * 2)
+    img.onload = () => {
+      if (!map.hasImage(name)) map.addImage(name, img, { pixelRatio: 2 })
+      resolve(name)
+    }
+    img.onerror = reject
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+  })
+}
+
+// Fire engine in the outline colour on a rounded square in the given colour.
+// Drawn at 2x so it stays sharp on high-density screens.
+function addVehicleImage (map, colour, outline, size) {
+  const name = `q-map-vehicle-${colour}-${outline}-${size.width}x${size.height}`
+  if (map.hasImage(name)) return Promise.resolve(name)
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width * 2}" height="${size.height * 2}" viewBox="0 0 30 30">
+    <rect x="1.5" y="1.5" width="27" height="27" rx="6" fill="${colour}" stroke="${outline}" stroke-width="2.5"/>
+    <rect x="5" y="9" width="12" height="1.6" fill="${outline}"/>
+    <rect x="5" y="12" width="13" height="8" fill="${outline}"/>
+    <path d="M18 13.5h4l3 3.5v3h-7z" fill="${outline}"/>
+    <path d="M19.2 14.6h2.3l1.9 2.2h-4.2z" fill="${colour}"/>
+    <circle cx="9" cy="21" r="2.4" fill="${outline}" stroke="${colour}" stroke-width="1.2"/>
+    <circle cx="21" cy="21" r="2.4" fill="${outline}" stroke="${colour}" stroke-width="1.2"/>
   </svg>`
   return new Promise((resolve, reject) => {
     const img = new Image(size.width * 2, size.height * 2)

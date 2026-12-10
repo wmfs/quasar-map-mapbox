@@ -55,7 +55,7 @@ $ npm install @wmfs/quasar-map-mapbox --save
       :label-font=[...]      // optional, font stack for text drawn on the map, from the style's fonts
       :popup-items=[...]     // optional, [{ lines: [...], actionLabel }] listed in the popup, each with a button
       @popupItemAction=...   // optional, called with { id, index } when an item's button is clicked
-      shape='dot'|'pin'      // optional, default 'dot'
+      shape='dot'|'pin'|'vehicle' // optional, default 'dot'; 'vehicle' is a fire engine badge
       :selected=true|false   // optional, draws a bigger pin on top of the other markers
       selected-color=...     // optional, colour of the selected pin and its label, default color
       selected-label=...     // optional, text next to the selected pin; an address is cut to its first part
