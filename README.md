@@ -68,6 +68,7 @@ $ npm install @wmfs/quasar-map-mapbox --save
       popup-action-text-color=...       // optional hex, popup button text, default #ffffff
       popup-secondary-text-color=...    // optional hex, popup lines after the first, default #505a5f
       :tags=[...]           // optional, marker-panel only: pills under the lines, [{ text, color, icon }]; color picks the host app's bg-<color>-container class (default neutral)
+      :panel-label=false    // optional, marker-panel only: no label beside the selected pin while the panel shows its details (default true)
   </q-map>
 </template>
 <script>

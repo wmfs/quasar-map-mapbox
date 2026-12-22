@@ -52,6 +52,8 @@ export default {
     'selectedLabel',
     // Longest selectedLabel shown before it is trimmed with "…". Default 22
     'selectedLabelMaxLength',
+    // false: no label beside the selected pin while its details are in the map's side panel (which shows them). Default true
+    'panelLabel',
     // Optional button in the popup, e.g. "Choose this address". Clicking it emits popupAction
     'popupActionLabel',
     // Short text always shown beside the (unselected) pin, e.g. "8 addresses"
@@ -534,7 +536,7 @@ export default {
 
       if (selected) {
         const colour = this.selectedColor || this.markerColour
-        const label = trimLabel(this.selectedLabel || (this.panelOpen ? this.label : ''), this.selectedLabelMaxLength)
+        const label = trimLabel(this.selectedLabel || (this.panelOpen && this.panelLabel !== false ? this.label : ''), this.selectedLabelMaxLength)
         addPinImage(map, colour, outline, SELECTED_PIN_SIZE, grouped ? GROUP_PIN_CENTRE : PIN_CENTRE).then(image => addLayer({
           id,
           type: 'symbol',
