@@ -73,7 +73,10 @@ export default {
     'popupActionColor',
     'popupActionTextColor',
     // Popup lines after the first
-    'popupSecondaryTextColor'
+    'popupSecondaryTextColor',
+    // Pills under the lines in the marker panel (marker-panel only): [{ text, color, icon }].
+    // color picks the host app's bg-<color>-container class (default neutral); icon is a Quasar icon name
+    'tags'
   ],
   inject: {
     getMapInstance: 'getMapInstance',
@@ -292,6 +295,7 @@ export default {
             actionColor: hex(this.popupActionColor, DEFAULT_POPUP_ACTION_COLOUR),
             actionTextColor: hex(this.popupActionTextColor, DEFAULT_POPUP_ACTION_TEXT_COLOUR),
             secondaryColor: hex(this.popupSecondaryTextColor, DEFAULT_POPUP_SECONDARY_TEXT_COLOUR),
+            tags: (Array.isArray(this.tags) ? this.tags : []).filter(tag => tag && tag.text),
             longitude: this.position[0],
             latitude: this.position[1],
             onAction: () => this.$emit('popupAction', { id: this.markerId, longitude: this.position[0], latitude: this.position[1] })

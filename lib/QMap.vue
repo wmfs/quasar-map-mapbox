@@ -56,6 +56,14 @@
               class="q-map-panel__line"
               :style="{ color: panel.secondaryColor }"
             >{{ line }}</div>
+            <div v-if="panel.tags && panel.tags.length" class="q-map-panel__tags">
+              <span
+                v-for="(tag, i) in panel.tags"
+                :key="'tag' + i"
+                class="status-tag q-map-panel__tag"
+                :class="'bg-' + (tag.color || 'neutral') + '-container'"
+              ><q-icon v-if="tag.icon" :name="tag.icon" aria-hidden="true" /><span>{{ tag.text }}</span></span>
+            </div>
           </div>
           <div
             v-if="panelMore"
@@ -561,6 +569,8 @@ function getCurrentPosition (options = {}) {
 .q-map-panel__close:hover { background: rgba(0, 0, 0, 0.06); }
 .q-map-panel__close:focus-visible, .q-map-panel__action:focus-visible { outline: 3px solid var(--q-map-focus, #ffdd00); outline-offset: 0; }
 .q-map-panel__body { padding: 12px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.q-map-panel__tags { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 8px; }
+.q-map-panel__tag { display: inline-flex; align-items: center; gap: 4px; }
 .q-map-panel__more { padding: 6px; text-align: center; font-size: 13px; font-weight: 600; border-top: 1px solid rgba(0, 0, 0, 0.12); box-shadow: 0 -8px 12px -6px rgba(0, 0, 0, 0.15); }
 .q-map-panel__actions { padding: 12px 16px; border-top: 1px solid rgba(0, 0, 0, 0.12); }
 .q-map-panel__action { width: 100%; min-height: 40px; border: 0; border-radius: 4px; font: inherit; font-weight: 600; cursor: pointer; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3); }
