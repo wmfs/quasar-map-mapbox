@@ -7,20 +7,22 @@
 
         <!-- style-switch-position overlay: the Streets / Satellite / 3D switch over the top left of the map.
              An open marker panel covers it -->
-        <q-btn-toggle
+        <div
           v-if="switchOverlay && modeOptions.length > 1"
-          class="button-toggle q-map-style-overlay"
-          v-model="mode"
-          :options="modeOptions"
-          size="sm"
-          @update:model-value="render"
-          unelevated
-          toggle-color="white"
-          toggle-text-color="primary"
-          color="light"
-          text-color="dark"
-          no-caps
-        />
+          class="mapboxgl-ctrl-group q-map-style-overlay"
+          role="group"
+          aria-label="Map style"
+        >
+          <button
+            v-for="option in modeOptions"
+            :key="option.value"
+            type="button"
+            class="q-map-style-overlay__button"
+            :class="{ 'q-map-style-overlay__button--on': mode === option.value }"
+            :aria-pressed="mode === option.value ? 'true' : 'false'"
+            @click="if (mode !== option.value) { mode = option.value; render() }"
+          >{{ option.label }}</button>
+        </div>
 
         <!-- marker-panel: the clicked marker's details, in a panel over the left of the map -->
         <div
@@ -535,10 +537,19 @@ function getCurrentPosition (options = {}) {
 <style>
 /* Hover tooltips never take the pointer, so they can't flicker by covering their marker */
 .q-map-tooltip { pointer-events: none; }
+/* Looks like the zoom and recentre buttons: same 10px inset, 29px height, white group, 4px corners and ring */
 .q-map-style-overlay {
-  position: absolute; z-index: 1; top: 12px; left: 12px;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  position: absolute; z-index: 1; top: 10px; left: 10px; display: flex; overflow: hidden;
 }
+.mapboxgl-ctrl-group.q-map-style-overlay button.q-map-style-overlay__button {
+  width: auto; height: 29px; padding: 0 10px; border: 0; border-left: 1px solid #ddd; border-radius: 0;
+  font: inherit; font-size: 13px; font-weight: 600; line-height: 29px; color: #333; background: #fff; cursor: pointer; white-space: nowrap;
+}
+.mapboxgl-ctrl-group.q-map-style-overlay button.q-map-style-overlay__button:first-child { border-left: 0; }
+.mapboxgl-ctrl-group.q-map-style-overlay button.q-map-style-overlay__button:hover { background: #f2f2f2; }
+.mapboxgl-ctrl-group.q-map-style-overlay button.q-map-style-overlay__button--on,
+.mapboxgl-ctrl-group.q-map-style-overlay button.q-map-style-overlay__button--on:hover { color: #fff; background: var(--q-primary, #005ea5); }
+.q-map-style-overlay__button:focus-visible { outline: 3px solid var(--q-map-focus, #ffdd00); outline-offset: -3px; }
 .q-map-panel {
   position: absolute; z-index: 2; left: 12px; top: 12px; width: min(var(--q-map-panel-width, 320px), calc(100% - 24px)); max-height: calc(100% - 24px);
   display: flex; flex-direction: column; background: #fff; border-radius: 8px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25); overflow: hidden;
