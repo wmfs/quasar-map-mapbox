@@ -20,7 +20,7 @@
             class="q-map-style-overlay__button"
             :class="{ 'q-map-style-overlay__button--on': mode === option.value }"
             :aria-pressed="mode === option.value ? 'true' : 'false'"
-            @click="if (mode !== option.value) { mode = option.value; render() }"
+            @click="mode !== option.value && (mode = option.value, render())"
           >{{ option.label }}</button>
         </div>
 
