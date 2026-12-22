@@ -5,6 +5,23 @@
         <div :id="containerId" style="top: 0; bottom: 0; height: 100%; width: 100%; border-radius: 4px; box-shadow: 0 1px 5px rgba(0 0 0 / 20%), 0 2px 2px rgb(0 0 0 / 14%), 0 3px 1px -2px rgb(0 0 0 / 12%);"></div>
         <slot v-if="mapboxgl && map"></slot>
 
+        <!-- style-switch-position overlay: the Streets / Satellite / 3D switch over the top left of the map.
+             An open marker panel covers it -->
+        <q-btn-toggle
+          v-if="switchOverlay && modeOptions.length > 1"
+          class="button-toggle q-map-style-overlay"
+          v-model="mode"
+          :options="modeOptions"
+          size="sm"
+          @update:model-value="render"
+          unelevated
+          toggle-color="white"
+          toggle-text-color="primary"
+          color="light"
+          text-color="dark"
+          no-caps
+        />
+
         <!-- marker-panel: the clicked marker's details, in a panel over the left of the map -->
         <div
           v-if="panel"
@@ -58,7 +75,7 @@
       </div>
     </q-card-section>
 
-    <q-card-actions align="around">
+    <q-card-actions v-if="!switchOverlay && modeOptions.length > 1" align="around">
       <q-btn-toggle
           class="button-toggle"
           v-if="modeOptions.length > 1"
@@ -109,6 +126,8 @@ export default {
     // Map styles to switch between: [{ value, label, style, pitch?, bearing? }]. Default: Streets, Satellite, 3D Buildings.
     // One style hides the switch
     'mapStyles',
+    // Where the style switch goes: 'below' the map (default) or 'overlay' on the map, top left
+    'styleSwitchPosition',
     // Starting zoom (default 16), zoom when flying to a point (default 15), and when centred on the user's location (default 9)
     'zoom',
     'flyToZoom',
@@ -147,6 +166,9 @@ export default {
     }
   },
   computed: {
+    switchOverlay () {
+      return this.styleSwitchPosition === 'overlay'
+    },
     styleOptions () {
       const list = Array.isArray(this.mapStyles) ? this.mapStyles.filter(o => o && o.value && o.style) : []
       return list.length ? list : DEFAULT_STYLES
@@ -513,6 +535,10 @@ function getCurrentPosition (options = {}) {
 <style>
 /* Hover tooltips never take the pointer, so they can't flicker by covering their marker */
 .q-map-tooltip { pointer-events: none; }
+.q-map-style-overlay {
+  position: absolute; z-index: 1; top: 12px; left: 12px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
 .q-map-panel {
   position: absolute; z-index: 2; left: 12px; top: 12px; width: min(var(--q-map-panel-width, 320px), calc(100% - 24px)); max-height: calc(100% - 24px);
   display: flex; flex-direction: column; background: #fff; border-radius: 8px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25); overflow: hidden;

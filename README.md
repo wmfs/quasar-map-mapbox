@@ -30,6 +30,7 @@ $ npm install @wmfs/quasar-map-mapbox --save
     height=...           // optional CSS height, default 50vh (300px on small screens)
     :panel-width=320 focus-color=... // optional, for marker-panel
     :text={ close, scrollForMore, details, recentreSelected, recentreStart } // optional wording
+    style-switch-position='below'|'overlay' // optional, the Streets / Satellite / 3D switch below the map (default) or over its top left
     :recentre=true       // optional, button under the zoom buttons: back to the selected marker, else the starting view.
                          // Default true; never on a locked map that can't be dragged
     :marker-panel=true   // optional, a clicked marker's label + popup button open in a panel over the left of the map,
