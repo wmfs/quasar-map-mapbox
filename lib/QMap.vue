@@ -88,7 +88,8 @@ import findPosition from './find-position'
 
 export default {
   name: 'QMap',
-  emits: ['zoom'],
+  // panelClose: the side panel was closed, with the id of the marker it was showing
+  emits: ['zoom', 'panelClose'],
   props: [
     'defaultCentreToGeolocation',
     'centre-longitude',
@@ -293,7 +294,9 @@ export default {
       })
     },
     closePanel () {
+      const id = this.panel ? this.panel.id : null
       this.panel = null
+      if (id !== null) this.$emit('panelClose', { id })
       if (this.map) this.map.easeTo({ duration: 400, padding: { left: 0, top: 0, right: 0, bottom: 0 } })
     },
     panelAction () {

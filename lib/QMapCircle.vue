@@ -43,6 +43,9 @@ export default {
     'shape',
     // Draw this marker as the selected one: a bigger pin, drawn on top of the other markers
     'selected',
+    // When selected becomes true (e.g. from a "Show on map" link outside the map): move the map to the
+    // marker and show its details, as if it had been clicked
+    'focusWhenSelected',
     // Colour of the selected pin and its label. Defaults to color
     'selectedColor',
     // Short text shown next to the selected pin, e.g. "12 High Street" (trimmed if long)
@@ -103,7 +106,9 @@ export default {
       tooltip: null,
       countTextSize: undefined,
       marker: null,
-      drawCount: 0
+      drawCount: 0,
+      // Set in onLoad: moves the map to this marker and shows its details
+      focusMarker: null
     }
   },
   watch: {
@@ -127,6 +132,8 @@ export default {
     },
     selected () {
       this.drawMarker()
+      // Not when the marker was just clicked: its details are already showing
+      if (this.selected && this.focusWhenSelected && this.focusMarker && !this.panelOpen && !this.showingPopup) this.focusMarker()
     },
     selectedLabel () {
       if (this.selected) this.drawMarker()
@@ -173,7 +180,7 @@ export default {
         this.$emit('popupClose', { id: this.markerId })
       })
 
-      const addPopup = (e) => {
+      const addPopup = () => {
         if (this.showingPopup) {
           return
         }
@@ -272,31 +279,44 @@ export default {
         })
       }
 
+      // The marker's details: in the map's side panel, or a popup next to the marker
+      const showDetails = () => {
+        if (!this.label) return
+        if (this.openMarkerPanel) {
+          this.openMarkerPanel({
+            id: this.markerId,
+            lines: (Array.isArray(this.label) ? this.label : [this.label])
+              .filter(l => l !== null && l !== undefined && String(l).trim() !== '' && String(l).trim() !== 'null')
+              .map(l => String(l)),
+            actionLabel: this.popupActionLabel || null,
+            actionColor: hex(this.popupActionColor, DEFAULT_POPUP_ACTION_COLOUR),
+            actionTextColor: hex(this.popupActionTextColor, DEFAULT_POPUP_ACTION_TEXT_COLOUR),
+            secondaryColor: hex(this.popupSecondaryTextColor, DEFAULT_POPUP_SECONDARY_TEXT_COLOUR),
+            longitude: this.position[0],
+            latitude: this.position[1],
+            onAction: () => this.$emit('popupAction', { id: this.markerId, longitude: this.position[0], latitude: this.position[1] })
+          })
+        } else {
+          addPopup()
+        }
+      }
+
       on('click', (e) => {
         // Overlapping markers: only the one drawn on top responds
         if (!this.isTopMarker(map, e)) return
         if (clickable) {
           this.$emit('click', { id: this.markerId, longitude: this.position[0], latitude: this.position[1] })
         }
-        if (this.label) {
-          if (this.openMarkerPanel) {
-            this.openMarkerPanel({
-              id: this.markerId,
-              lines: (Array.isArray(this.label) ? this.label : [this.label])
-                .filter(l => l !== null && l !== undefined && String(l).trim() !== '' && String(l).trim() !== 'null')
-                .map(l => String(l)),
-              actionLabel: this.popupActionLabel || null,
-              actionColor: hex(this.popupActionColor, DEFAULT_POPUP_ACTION_COLOUR),
-              actionTextColor: hex(this.popupActionTextColor, DEFAULT_POPUP_ACTION_TEXT_COLOUR),
-              secondaryColor: hex(this.popupSecondaryTextColor, DEFAULT_POPUP_SECONDARY_TEXT_COLOUR),
-              longitude: this.position[0],
-              latitude: this.position[1],
-              onAction: () => this.$emit('popupAction', { id: this.markerId, longitude: this.position[0], latitude: this.position[1] })
-            })
-          } else {
-            addPopup(e)
-          }
+        showDetails()
+      })
+
+      // focusWhenSelected: the map moves to the marker and shows its details.
+      // The side panel moves the map itself; a popup needs the map moved to the marker first
+      this.focusMarker = markRaw(() => {
+        if (!this.openMarkerPanel || !this.label) {
+          map.easeTo({ center: this.position, zoom: Math.max(map.getZoom(), 14), duration: 600 })
         }
+        showDetails()
       })
 
       on('mouseleave', () => {
@@ -333,6 +353,9 @@ export default {
       tooltip.on('close', () => { this.hovered = false; this.applyHover(map) })
       on('mouseleave', () => tooltip.remove())
       on('click', () => tooltip.remove())
+
+      // Selected before the map loaded (e.g. a map in a tab that was just opened)
+      if (this.selected && this.focusWhenSelected) this.focusMarker()
     },
     // Tooltip clear of the (hovered) marker on whichever side Mapbox puts it: above it normally,
     // below or beside it near the edge of the map, so it never covers the marker the pointer is on
