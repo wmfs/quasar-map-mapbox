@@ -571,6 +571,8 @@ function getCurrentPosition (options = {}) {
 .q-map-panel__body { padding: 12px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
 .q-map-panel__tags { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 8px; }
 .q-map-panel__tag { display: inline-flex; align-items: center; gap: 4px; }
+/* A plain pill when the host app has no status-tag / bg-<color>-container styles (zero specificity, so those win) */
+:where(.q-map-panel__tag) { padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; background: #e1e2e8; color: #191c20; }
 .q-map-panel__more { padding: 6px; text-align: center; font-size: 13px; font-weight: 600; border-top: 1px solid rgba(0, 0, 0, 0.12); box-shadow: 0 -8px 12px -6px rgba(0, 0, 0, 0.15); }
 .q-map-panel__actions { padding: 12px 16px; border-top: 1px solid rgba(0, 0, 0, 0.12); }
 .q-map-panel__action { width: 100%; min-height: 40px; border: 0; border-radius: 4px; font: inherit; font-weight: 600; cursor: pointer; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3); }
